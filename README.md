@@ -133,3 +133,11 @@ The initial command allowlist is `git-status`, `git-log`, `python-tests`, and `n
 
 ## MVP status
 Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, mutual pairing approval, native Arena/OpenHands platform integrations, shared terminal multiplexing, Android-hosted relay, or 30B coordinator.
+
+
+## Two ways to work with AgentHub
+
+1. **Room/chat + task board (existing):** send instructions, inspect agent replies, and assign workspace list/read/write jobs.
+2. **Agent-driven shared terminal (optional):** set `ALLOW_WORKSPACE_TERMINAL=true` on a worker with a configured model endpoint. The model may call `terminal_exec` to run one allowlisted, non-interactive command inside that worker's `WORKSPACE_ROOT`. Each command and output is recorded as a `terminal.event` in the room and shown in the Android Shared Terminal panel.
+
+The relay is the shared coordination point and transcript store. It does not execute commands on its own host. Each connected worker executes commands locally in its own workspace. The terminal is opt-in, uses `shell:false`, blocks shell chaining/pipes/redirections, caps output and runtime, and has a configurable executable allowlist. It is not a full interactive PTY; commands requiring keyboard input are unsupported.
