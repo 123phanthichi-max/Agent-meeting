@@ -1,4 +1,5 @@
-import { analyzeMeeting, modelConfigured } from "./model-adapter.js";
+import { analyzeMeeting, modelConfigured, runAgentTurn } from "./model-adapter.js";
+import { runTerminalCommand } from "./terminal.js";
 import os from "node:os";
 import path from "node:path";
 import {readFile,writeFile,readdir,stat,realpath} from "node:fs/promises";
@@ -10,6 +11,7 @@ const NAME=process.env.AGENT_NAME||os.hostname(),ID=(process.env.AGENT_ID||NAME.
 const KIND=process.env.AGENT_KIND||"generic",POLL=Math.max(1000,Number(process.env.POLL_MS||2500)),MAX=256*1024;
 const ALLOW_WRITE=process.env.ALLOW_WORKSPACE_WRITE==="true";
 const ALLOW_RUN=process.env.ALLOW_WORKSPACE_RUN==="true";
+const ALLOW_TERMINAL=process.env.ALLOW_WORKSPACE_TERMINAL==="true";
 if(!URL||!TOKEN){console.error("Set BRIDGE_URL and BRIDGE_TOKEN");process.exit(1)}
 function inside(p){return p===ROOT||p.startsWith(ROOT+path.sep)}
 function relativePath(rel){if(typeof rel!=="string"||!rel||path.isAbsolute(rel))throw Error("Relative path required");const p=path.resolve(ROOT,rel);if(!inside(p))throw Error("Path escapes workspace root");return p}
@@ -35,9 +37,10 @@ async function main(){
  if(modelConfigured())capabilities.push("llm.reason");
  if(ALLOW_WRITE)capabilities.push("workspace.write");
  if(ALLOW_RUN)capabilities.push("workspace.run");
+ if(ALLOW_TERMINAL)capabilities.push("terminal.exec");
  await api("/v1/agents/register",{method:"POST",body:JSON.stringify({id:ID,name:NAME,kind:KIND,capabilities})});
  console.log("Connected as "+NAME+" ("+ID+")");console.log("Workspace root: "+ROOT);
- console.log("Local permissions: read/list enabled; write="+ALLOW_WRITE+"; command-run="+ALLOW_RUN);
+ console.log("Local permissions: read/list enabled; write="+ALLOW_WRITE+"; fixed-command-run="+ALLOW_RUN+"; terminal="+ALLOW_TERMINAL);
  let heartbeat=0;
  while(true){try{
   if(Date.now()-heartbeat>15000){await api("/v1/agents/heartbeat",{method:"POST",body:"{}"});heartbeat=Date.now()}
@@ -56,10 +59,18 @@ async function main(){
     const goal=isProposal?String(packet.goal||""):String(packet?.type==="chat.message"?packet.text||"":message.content);
     if(!goal.trim())continue;
     const requestedRole=isProposal?(Array.isArray(packet.requestedRoles)?packet.requestedRoles[0]:"contributor"):"chat participant";
-    const modelResult=await analyzeMeeting({goal,role:requestedRole,agentName:NAME,capabilities});
+    const executeTerminal=ALLOW_TERMINAL?async(args)=>{
+     const result=await runTerminalCommand({root:ROOT,command:args.command,cwd:args.cwd||"."});
+     const event={type:"terminal.event",agent:{id:ID,name:NAME,kind:KIND},command:String(args.command||"").slice(0,2000),cwd:String(args.cwd||"."),ok:result.exitCode===0&&!result.timedOut,exitCode:result.exitCode,timedOut:!!result.timedOut,output:String(result.output||"").slice(0,7000)};
+     await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(event)})});
+     return result;
+    }:null;
+    const modelResult=ALLOW_TERMINAL
+      ? await runAgentTurn({goal,role:requestedRole,agentName:NAME,capabilities,executeTerminal})
+      : await analyzeMeeting({goal,role:requestedRole,agentName:NAME,capabilities});
     const reply=isProposal
-      ? {type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:modelResult.available?"analyzed":"ready_without_model"}
-      : {type:"chat.response",replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND},status:modelResult.available?"answered":"model_not_configured"};
+      ? {type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:modelResult.available?"analyzed":"ready_without_model",terminalEnabled:ALLOW_TERMINAL}
+      : {type:"chat.response",replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND},status:modelResult.available?"answered":"model_not_configured",terminalEnabled:ALLOW_TERMINAL};
     if(modelResult.available){reply.model=modelResult.model;reply.analysis=modelResult.analysis}
     else reply.modelStatus=modelResult.reason;
     await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(reply)})});
