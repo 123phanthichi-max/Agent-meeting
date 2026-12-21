@@ -39,6 +39,9 @@ class MainActivity : Activity() {
     private lateinit var statusPill: TextView
     private lateinit var privateServerName: EditText
     private lateinit var privateServerOutput: TextView
+    private lateinit var privateServerList: TextView
+    private lateinit var selectedServerId: EditText
+    private lateinit var serverMembersOutput: TextView
     private val agentId = "agenthub-mobile"
     @Volatile private var activeBase = ""
     @Volatile private var activeToken = ""
@@ -110,6 +113,23 @@ class MainActivity : Activity() {
         actionButton(privateServers, "TẠO PRIVATE SERVER & MÃ MỜI", true) { createPrivateServer() }
         privateServerOutput = outputView("Chưa tạo server. Kết nối bằng tài khoản quản trị trước.")
         privateServers.addView(space(10)); privateServers.addView(privateServerOutput)
+        privateServers.addView(space(10))
+        actionButton(privateServers, "LÀM MỚI DANH SÁCH SERVER", false) { refreshPrivateServers() }
+        privateServerList = outputView("Chưa tải danh sách server.")
+        privateServers.addView(space(8)); privateServers.addView(privateServerList)
+        selectedServerId = field("Server ID cần quản lý", "")
+        privateServers.addView(space(8)); privateServers.addView(selectedServerId)
+        actionRow(privateServers,
+            "THÀNH VIÊN" to { refreshServerMembers() },
+            "ĐỔI MÃ MỜI" to { rotateServerCode() }
+        )
+        privateServers.addView(space(8))
+        actionRow(privateServers,
+            "MỞ CHAT SERVER" to { openSelectedServer() },
+            "ĐÓNG SERVER" to { closeSelectedServer() }
+        )
+        serverMembersOutput = outputView("Danh sách thành viên sẽ hiện ở đây.")
+        privateServers.addView(space(8)); privateServers.addView(serverMembersOutput)
 
         val agents = card(page, "02  /  ĐỘI NGŨ AGENT", "Xem agent nào đang trực tuyến và khả năng của chúng")
         agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena-worker,openhands-worker")
@@ -238,12 +258,90 @@ class MainActivity : Activity() {
             val server = result.optJSONObject("server") ?: JSONObject()
             val code = result.optString("joinCode")
             runOnUiThread {
+                val sid = server.optString("id")
+                selectedServerId.setText(sid)
+                roomId.setText(server.optString("roomId"))
                 privateServerOutput.text = "SERVER: " + server.optString("name") +
-                    "\\nID: " + server.optString("id") +
+                    "\\nID: " + sid +
                     "\\n\\nMÃ THAM GIA (chỉ hiển thị lúc tạo):\\n" + code +
                     "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\"https://relay-cua-ban\\\" node src/cli.js join " + code
+                privateServerList.text = server.optString("name") + " · " + sid + "\\nĐang hoạt động"
             }
             result.toString(2)
+        }
+    }
+
+
+    private fun refreshPrivateServers() = runRequest {
+        val result = JSONObject(api("GET", "/v1/private-servers", null))
+        val list = result.optJSONArray("servers") ?: JSONArray()
+        val lines = ArrayList<String>()
+        for (i in 0 until list.length()) {
+            val item = list.optJSONObject(i) ?: continue
+            lines.add(item.optString("name") + " · " + item.optString("id") +
+                "\\n" + item.optInt("members") + " thành viên · " + item.optString("status") +
+                "\\nRoom: " + item.optString("roomId"))
+        }
+        runOnUiThread { privateServerList.text = if (lines.isEmpty()) "Chưa có private server." else lines.joinToString("\\n\\n") }
+        result.toString(2)
+    }
+
+    private fun refreshServerMembers() {
+        val sid = selectedServerId.text.toString().trim()
+        if (sid.isBlank()) return show("Chọn Server ID trước.", false)
+        runRequest {
+            val result = JSONObject(api("GET", "/v1/private-servers/" + sid + "/members", null))
+            val list = result.optJSONArray("members") ?: JSONArray()
+            val lines = ArrayList<String>()
+            for (i in 0 until list.length()) {
+                val m = list.optJSONObject(i) ?: continue
+                lines.add((if (m.optBoolean("online")) "● ONLINE  " else "○ OFFLINE  ") +
+                    m.optString("name") + " [" + m.optString("kind") + "]\\nID: " + m.optString("id"))
+            }
+            runOnUiThread { serverMembersOutput.text = if (lines.isEmpty()) "Chưa có thành viên." else lines.joinToString("\\n\\n") }
+            result.toString(2)
+        }
+    }
+
+    private fun rotateServerCode() {
+        val sid = selectedServerId.text.toString().trim()
+        if (sid.isBlank()) return show("Chọn Server ID trước.", false)
+        runRequest {
+            val result = JSONObject(api("POST", "/v1/private-servers/" + sid + "/rotate-code", JSONObject()))
+            val code = result.optString("joinCode")
+            runOnUiThread { privateServerOutput.text = "MÃ MỜI MỚI:\\n" + code + "\\n\\nMã cũ đã mất hiệu lực." }
+            result.toString(2)
+        }
+    }
+
+    private fun closeSelectedServer() {
+        val sid = selectedServerId.text.toString().trim()
+        if (sid.isBlank()) return show("Chọn Server ID trước.", false)
+        runRequest {
+            val result = JSONObject(api("POST", "/v1/private-servers/" + sid + "/close", JSONObject()))
+            runOnUiThread {
+                privateServerOutput.text = "Server đã đóng. Mã mời và token thành viên đã bị vô hiệu hóa."
+                privateServerList.text = "Server " + sid + " đã đóng."
+                activeRoom = ""
+            }
+            result.toString(2)
+        }
+    }
+
+    private fun openSelectedServer() {
+        val sid = selectedServerId.text.toString().trim()
+        if (sid.isBlank()) return show("Chọn Server ID trước.", false)
+        runRequest {
+            val result = JSONObject(api("GET", "/v1/private-servers", null))
+            val list = result.optJSONArray("servers") ?: JSONArray()
+            var room = ""
+            for (i in 0 until list.length()) {
+                val item = list.optJSONObject(i) ?: continue
+                if (item.optString("id") == sid) room = item.optString("roomId")
+            }
+            if (room.isBlank()) throw IllegalStateException("Không tìm thấy server hoặc server đã đóng.")
+            runOnUiThread { roomId.setText(room); activateRoom(room) }
+            "Đã mở phòng chat server " + sid
         }
     }
 
