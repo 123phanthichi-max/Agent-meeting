@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var agentsOutput: TextView
     private lateinit var chatFeed: TextView
     private lateinit var jobsFeed: TextView
+    private lateinit var terminalOutput: TextView
     private lateinit var statusPill: TextView
     private val agentId = "agenthub-mobile"
     @Volatile private var activeBase = ""
@@ -123,7 +124,11 @@ class MainActivity : Activity() {
         chat.addView(message); chat.addView(space(10))
         actionButton(chat, "GỬI VÀO PHÒNG", true) { sendMessage() }
 
-        val tasks = card(page, "05  /  NHIỆM VỤ & THÀNH QUẢ", "Giao yêu cầu đọc workspace và xem kết quả trả về")
+        val terminal = card(page, "05  /  SHARED TERMINAL", "Lệnh do agent tự gọi và đầu ra được ghi lại trong phòng")
+        terminalOutput = outputView("Chưa có lệnh terminal. Gửi một nhiệm vụ cần kiểm tra, chạy test hoặc build để agent sử dụng terminal.")
+        terminal.addView(terminalOutput)
+
+        val tasks = card(page, "06  /  NHIỆM VỤ & THÀNH QUẢ", "Giao yêu cầu đọc workspace và xem kết quả trả về")
         targetAgent = field("Agent ID nhận nhiệm vụ", "arena-worker")
         operation = field("Operation: workspace.list / read / write", "workspace.list")
         taskPath = field("Đường dẫn tương đối trong workspace", ".")
@@ -264,7 +269,16 @@ class MainActivity : Activity() {
                     if (!seenMessages.add(mid)) continue
                     val stamp = m.optLong("createdAt")
                     val who = m.optString("from", "unknown")
-                    newLines.add("[$who]  " + renderMessage(m.optString("content")) + "\n")
+                    val raw = m.optString("content")
+                    newLines.add("[$who]  " + renderMessage(raw) + "\n")
+                    try {
+                        val packet = JSONObject(raw)
+                        if (packet.optString("type") == "terminal.event") {
+                            val agent = packet.optJSONObject("agent")?.optString("name") ?: who
+                            val line = renderTerminal(packet, agent)
+                            runOnUiThread { if (activeRoom == id) terminalOutput.text = (terminalOutput.text.toString().takeLast(9000) + "\n\n" + line).takeLast(12000) }
+                        }
+                    } catch (_: Exception) { }
                 }
                 if (newLines.isNotEmpty()) runOnUiThread {
                     if (activeRoom == id) chatFeed.text = (if (chatFeed.text.toString().startsWith("Đang mở")) "" else chatFeed.text.toString() + "\n") + newLines.joinToString("\n")
@@ -281,6 +295,10 @@ class MainActivity : Activity() {
             val p = JSONObject(raw)
             when (p.optString("type")) {
                 "meeting.proposal" -> "📣 ĐỀ XUẤT CUỘC HỌP\n" + p.optString("goal")
+                "terminal.event" -> {
+                    val agent = p.optJSONObject("agent")?.optString("name") ?: "Agent"
+                    "⌨️ " + agent + " chạy: " + p.optString("command") + " · exit " + p.optString("exitCode")
+                }
                 "meeting.response", "chat.response" -> {
                     val a = p.optJSONObject("agent")
                     val analysis = p.optString("analysis", p.optString("modelStatus", "Đã phản hồi"))
@@ -290,6 +308,12 @@ class MainActivity : Activity() {
                 else -> p.toString(2)
             }
         } catch (_: Exception) { raw }
+    }
+
+    private fun renderTerminal(packet: JSONObject, agent: String): String {
+        val state = if (packet.optBoolean("ok")) "✓ SUCCESS" else "⚠ EXIT " + packet.optString("exitCode")
+        return "[$agent]  " + state + "\n$ " + packet.optString("command") +
+            "\n" + packet.optString("output", packet.optString("error", "(no output)"))
     }
 
     private fun sendMessage() {
