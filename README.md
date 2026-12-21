@@ -25,6 +25,15 @@ npm start
 ```
 Expose it to both agents through HTTPS. Do not expose plain HTTP publicly. Keep `DATA_DIR` on persistent storage.
 
+### Run with Docker Compose
+```bash
+cp .env.example .env
+# Edit .env and set a private BRIDGE_TOKEN.
+docker compose up -d --build
+docker compose logs -f
+```
+Compose binds port 8787 to `127.0.0.1` only and keeps relay state in a named volume. Put an HTTPS reverse proxy in front of it before connecting remote agents. Do not change the bind address to a public interface without TLS and network access controls.
+
 ## Run one worker on each agent machine
 Clone this repo on each host, then configure:
 ```bash
