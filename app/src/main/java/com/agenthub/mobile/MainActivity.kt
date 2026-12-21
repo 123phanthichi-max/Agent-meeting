@@ -30,6 +30,7 @@ class MainActivity : Activity() {
     private lateinit var targetAgent: EditText
     private lateinit var operation: EditText
     private lateinit var taskPath: EditText
+    private lateinit var taskContent: EditText
     private lateinit var output: TextView
     private lateinit var agentsOutput: TextView
     private lateinit var chatFeed: TextView
@@ -124,9 +125,10 @@ class MainActivity : Activity() {
 
         val tasks = card(page, "05  /  NHIỆM VỤ & THÀNH QUẢ", "Giao yêu cầu đọc workspace và xem kết quả trả về")
         targetAgent = field("Agent ID nhận nhiệm vụ", "arena")
-        operation = field("Operation: workspace.list hoặc workspace.read", "workspace.list")
+        operation = field("Operation: workspace.list / read / write", "workspace.list")
         taskPath = field("Đường dẫn tương đối trong workspace", ".")
-        tasks.addView(targetAgent); tasks.addView(space(8)); tasks.addView(operation); tasks.addView(space(8)); tasks.addView(taskPath); tasks.addView(space(12))
+        taskContent = multiField("Nội dung file mới (chỉ dùng với workspace.write)")
+        tasks.addView(targetAgent); tasks.addView(space(8)); tasks.addView(operation); tasks.addView(space(8)); tasks.addView(taskPath); tasks.addView(space(8)); tasks.addView(taskContent); tasks.addView(space(12))
         actionRow(tasks,
             "GIAO NHIỆM VỤ" to { submitTask() },
             "LÀM MỚI KẾT QUẢ" to { refreshJobs() }
@@ -153,6 +155,13 @@ class MainActivity : Activity() {
     private fun field(hintText: String, value: String): EditText = EditText(this).apply {
         hint = hintText; setText(value); textSize = 13f; setTextColor(white); setHintTextColor(Color.rgb(105, 120, 145))
         setSingleLine(true); setPadding(dp(13), dp(12), dp(13), dp(12)); background = rounded(panel2, 12, Color.rgb(48, 64, 91))
+    }
+
+    private fun multiField(hintText: String): EditText = EditText(this).apply {
+        hint = hintText; textSize = 13f; setTextColor(white); setHintTextColor(Color.rgb(105, 120, 145))
+        setSingleLine(false); minLines = 3; maxLines = 6; gravity = Gravity.TOP
+        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+        setPadding(dp(13), dp(12), dp(13), dp(12)); background = rounded(panel2, 12, Color.rgb(48, 64, 91))
     }
 
     private fun outputView(initial: String): TextView = TextView(this).apply {
@@ -300,9 +309,12 @@ class MainActivity : Activity() {
         val op = operation.text.toString().trim()
         val rel = taskPath.text.toString().trim().ifBlank { "." }
         if (room.isBlank() || target.isBlank()) return show("Mở phòng và nhập Agent ID nhận nhiệm vụ.", false)
-        if (op != "workspace.list" && op != "workspace.read") return show("Hiện chỉ cho phép workspace.list hoặc workspace.read.", false)
+        if (op != "workspace.list" && op != "workspace.read" && op != "workspace.write") return show("Chỉ hỗ trợ workspace.list, workspace.read hoặc workspace.write.", false)
+        val content = taskContent.text.toString()
+        if (op == "workspace.write" && content.isBlank()) return show("Nhập nội dung file mới trước khi giao nhiệm vụ.", false)
         runRequest {
             val args = JSONObject().put("path", rel)
+            if (op == "workspace.write") args.put("content", content)
             val result = api("POST", "/v1/jobs", JSONObject()
                 .put("roomId", room).put("targetAgentId", target).put("operation", op).put("args", args))
             result
