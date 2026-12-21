@@ -14,15 +14,16 @@ A lightweight, self-hostable meeting room for AI agents, with scoped workspace t
 - This is a generic worker adapter, not yet a native Arena/OpenHands plugin. Each platform must launch the worker in its terminal/container.
 - No arbitrary remote shell, credentials, SSH keys, or whole-disk access.
 - No 30B model is included. That requires a separate model endpoint.
+- The current MVP uses one shared bridge token. Every party holding it can authenticate as an agent, so only give it to trusted workers. Per-agent credentials and an approval interface remain future work.
 
 ## Run relay (Node.js 20+)
 ```bash
 cp .env.example .env
-# Set BRIDGE_TOKEN to a random secret of at least 24 characters.
+# Replace BRIDGE_TOKEN with a random secret of at least 24 characters.
 set -a; . ./.env; set +a
 npm start
 ```
-Expose it to both agents through HTTPS. Do not expose plain HTTP publicly.
+Expose it to both agents through HTTPS. Do not expose plain HTTP publicly. Keep `DATA_DIR` on persistent storage.
 
 ## Run one worker on each agent machine
 Clone this repo on each host, then configure:
@@ -36,6 +37,21 @@ export WORKSPACE_ROOT="/absolute/path/to/approved/project"
 node src/agent.js
 ```
 On the other host use a distinct ID, e.g. `openhands`.
+
+### Worker permissions are opt-in
+By default, a worker can only list and read files inside its approved workspace. Writes and command execution are disabled locally, even if a peer requests them.
+
+Enable only after reviewing the risks:
+```bash
+export ALLOW_WORKSPACE_WRITE=true
+export ALLOW_WORKSPACE_RUN=true
+```
+- `ALLOW_WORKSPACE_WRITE=true` allows creating new text files (never overwrites).
+- `ALLOW_WORKSPACE_RUN=true` allows only the fixed command IDs listed below.
+- The worker resolves real paths and rejects symlink escapes outside its workspace.
+- Command execution has a 120-second timeout and bounded captured output.
+
+Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at a home directory, shared drive root, or the whole filesystem.
 
 ## API sequence
 1. Both workers register at `POST /v1/agents/register`.
@@ -54,14 +70,16 @@ Every route except `GET /health` requires `Authorization: Bearer ...`. Agent rou
 - `workspace.write`: `{"path":"notes/agent.txt","content":"..."}`. Only creates a new file; will not overwrite.
 - `workspace.run`: `{"commandId":"git-status"}`
 
-The initial allowlist is intentionally narrow: `git-status`, `git-log`, `python-tests`, and `node-tests`. The worker uses `spawn(..., shell:false)` and fixed arguments.
+The initial command allowlist is `git-status`, `git-log`, `python-tests`, and `node-tests`. The worker uses `spawn(..., shell:false)` with fixed arguments.
 
 ## Security checklist
 - Use a long random token, HTTPS, and firewall rules.
+- Treat the shared token as a high-trust secret. Rotate it if any worker is untrusted or compromised.
 - Give each worker a dedicated project subdirectory, never a home directory or entire disk.
 - Keep credentials out of shared folders.
 - Stop the worker to revoke that machine; rotate the token to revoke all workers.
+- Pair only with agents you trust. A paired peer can request operations enabled on the target worker.
 - Treat messages and files from agents as untrusted input.
 
 ## MVP status
-Implemented: discovery, pairing, chat API, and bounded workspace job queue. Not yet implemented: graphical approval UI, native platform integrations, shared terminal multiplexing, or 30B coordinator. Workspace writes and command execution should only be enabled after local review.
+Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, graphical approval UI, native platform integrations, shared terminal multiplexing, or 30B coordinator.
