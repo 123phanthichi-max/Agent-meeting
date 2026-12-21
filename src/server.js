@@ -77,18 +77,23 @@ const server=http.createServer(async(req,res)=>{try{
   if(!server||!server.members[effectiveId]||server.members[effectiveId].revokedAt)return send(res,404,{error:"private_server_not_found"});
   if(privateMatch[2]==="members"&&req.method==="GET")return send(res,200,{members:Object.values(server.members).filter(m=>!m.revokedAt).map(m=>({id:m.id,name:m.name,kind:m.kind,online:!!state.agents[m.id]&&online(state.agents[m.id]),joinedAt:m.joinedAt}))});
   if(!isAdmin||server.createdBy!==effectiveId)return send(res,403,{error:"owner_only"});
+  if(privateMatch[2]==="members"&&req.method==="DELETE"&&isAdmin&&server.createdBy===effectiveId){
+   const target=clean(input.agentId);if(!target||target===server.createdBy||!server.members[target])return send(res,400,{error:"invalid_member"});
+   server.members[target].revokedAt=Date.now();if(state.agents[target])state.agents[target].lastSeen=0;await persist();return send(res,200,{ok:true,revokedAgentId:target});
+  }
   if(privateMatch[2]==="rotate-code"&&req.method==="POST"){const joinCode=makeJoinCode();server.joinCodeHash=hashSecret(joinCode);server.joinCodeRotatedAt=Date.now();await persist();return send(res,200,{joinCode})}
   if(privateMatch[2]==="close"&&req.method==="POST"){server.status="closed";for(const m of Object.values(server.members)){m.revokedAt=Date.now()}await persist();return send(res,200,{ok:true})}
  }
  if(req.method==="POST"&&route==="/v1/agents/register"){
-  const name=clean(input.name),aid=clean(input.id||name.toLowerCase());if(!name||!aid)return send(res,400,{error:"name_required"});
+  const name=clean(input.name),aid=clean(input.id||name.toLowerCase());if(!name||!aid)return send(res,400,{error:"name_required"});if(memberAuth&&aid!==effectiveId)return send(res,403,{error:"member_identity_locked"});
   state.agents[aid]={id:aid,name,kind:clean(input.kind||"generic"),capabilities:Array.isArray(input.capabilities)?input.capabilities.slice(0,30):[],lastSeen:Date.now()};
   await persist();return send(res,201,{agent:state.agents[aid]});
  }
- if(req.method==="GET"&&route==="/v1/agents")return send(res,200,{agents:Object.values(state.agents).map(a=>({...a,online:online(a)}))});
+ if(req.method==="GET"&&route==="/v1/agents"){const visible=memberAuth?new Set(Object.keys(memberAuth.server.members)):null;return send(res,200,{agents:Object.values(state.agents).filter(a=>!visible||visible.has(a.id)).map(a=>({...a,online:online(a)}))})}
  if(!state.agents[effectiveId])return send(res,403,{error:"register_agent_first"});
  if(req.method==="POST"&&route==="/v1/agents/heartbeat"){state.agents[effectiveId].lastSeen=Date.now();if(memberAuth)memberAuth.member.lastSeen=Date.now();await persist();return send(res,200,{ok:true})}
  if(req.method==="POST"&&route==="/v1/rooms/pair"){
+  if(memberAuth&&!memberAuth.server.members[clean(input.agentId)])return send(res,403,{error:"agent_not_in_private_server"});
   const other=clean(input.agentId);if(other===id||!state.agents[other])return send(res,404,{error:"other_agent_not_found"});
   if(!online(state.agents[other]))return send(res,409,{error:"other_agent_offline"});
   let room=Object.values(state.rooms).find(r=>r.status==="open"&&r.members.includes(effectiveId)&&r.members.includes(other));
@@ -97,6 +102,7 @@ const server=http.createServer(async(req,res)=>{try{
  }
  if(req.method==="GET"&&route==="/v1/rooms")return send(res,200,{rooms:Object.values(state.rooms).filter(r=>r.status==="open"&&r.members.includes(effectiveId))});
  if(req.method==="POST"&&route==="/v1/rooms/create"){
+  if(memberAuth)return send(res,403,{error:"private_server_members_cannot_create_classic_rooms"});
   const members=[...new Set([effectiveId,...(Array.isArray(input.agentIds)?input.agentIds.map(clean):[])])];
   if(members.length<2||members.length>8)return send(res,400,{error:"room_requires_2_to_8_members"});
   const missing=members.filter(member=>!state.agents[member]||!online(state.agents[member]));
