@@ -27,6 +27,8 @@ const COMMANDS={
 function run(commandId){if(!ALLOW_RUN)throw Error("Command execution is disabled locally; set ALLOW_WORKSPACE_RUN=true to enable");const c=COMMANDS[commandId];if(!c)throw Error("Command not allowlisted on this worker");return new Promise((resolve,reject)=>{const p=spawn(c[0],c[1],{cwd:ROOT,shell:false,env:{PATH:process.env.PATH||"",HOME:process.env.HOME||"",CI:"1"}});let out="",settled=false;const finish=(fn,value)=>{if(settled)return;settled=true;clearTimeout(timer);fn(value)};const timer=setTimeout(()=>{p.kill("SIGKILL");finish(resolve,{command:commandId,exitCode:null,timedOut:true,output:out.slice(0,12000)})},120000);const collect=x=>{if(out.length<12000)out+=x.toString("utf8").slice(0,12000-out.length)};p.stdout.on("data",collect);p.stderr.on("data",collect);p.on("error",e=>finish(reject,e));p.on("close",code=>finish(resolve,{command:commandId,exitCode:code,output:out.slice(0,12000)}))})}
 async function execute(j){const a=j.args||{};switch(j.operation){case"workspace.list":return list(a.path||".");case"workspace.read":return {path:a.path,content:await read(a.path)};case"workspace.write":return write(a.path,a.content);case"workspace.run":return run(a.commandId);default:throw Error("Unsupported operation")}}
 async function main(){
+ const processedMeetings=new Set();
+
  const capabilities=["chat","workspace.list","workspace.read"];
  if(ALLOW_WRITE)capabilities.push("workspace.write");
  if(ALLOW_RUN)capabilities.push("workspace.run");
@@ -36,6 +38,19 @@ async function main(){
  let heartbeat=0;
  while(true){try{
   if(Date.now()-heartbeat>15000){await api("/v1/agents/heartbeat",{method:"POST",body:"{}"});heartbeat=Date.now()}
+  const {rooms=[]}=await api("/v1/rooms");
+  for(const room of rooms){
+   const {messages=[]}=await api("/v1/messages?roomId="+encodeURIComponent(room.id)+"&after=0");
+   for(const message of messages){
+    if(message.from===ID)continue;
+    let packet;try{packet=JSON.parse(message.content)}catch{continue}
+    if(packet.type!=="meeting.proposal"||!packet.meetingId)continue;
+    const marker="meeting.response:"+message.id;
+    if(processedMeetings.has(marker))continue;
+    processedMeetings.add(marker);
+    await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify({type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:"ready"})})});
+   }
+  }
   const {job}=await api("/v1/jobs/next");
   if(job){try{const result=await execute(job);await api("/v1/jobs/"+job.id+"/result",{method:"POST",body:JSON.stringify({ok:true,result})})}catch(e){await api("/v1/jobs/"+job.id+"/result",{method:"POST",body:JSON.stringify({ok:false,error:e.message})})}}
   else await new Promise(r=>setTimeout(r,POLL));
