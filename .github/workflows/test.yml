@@ -29,5 +29,6 @@ jobs:
       - run: node --check src/orchestrator.js
       - run: node --check src/model-adapter.js
       - run: node --check src/terminal.js
+      - run: bash -n scripts/start-shared-server.sh
       - run: bash -n integrations/arena/start-worker.sh
       - run: bash -n integrations/openhands/start-worker.sh
