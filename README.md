@@ -153,3 +153,30 @@ Implemented in source: discovery, pairing, chat API, bounded workspace job queue
 The server terminal is opt-in, executes one command at a time with `shell:false`, a configurable executable allowlist, bounded output, and a 120-second timeout. It blocks shell chaining, pipes, redirects, multiline commands, and interactive prompts. It is a shared non-interactive command runner, not a full PTY. Because the relay host executes commands, run it in a dedicated isolated VM/container with a dedicated project directory and no personal or production secrets. The old chat/task-board path remains available independently. See [the integration guide](integrations/README.md) for server and worker setup.
 
 Quick server start (after installing Node.js 20+ and setting a private bridge token): `BRIDGE_TOKEN="your-long-random-token" npm run start:shared`. Set `HOST=0.0.0.0` only behind HTTPS reverse proxy/firewall. The shared project goes in `shared-workspace/` by default. Workers need `ALLOW_REMOTE_TERMINAL=true` plus their model endpoint settings.
+
+
+## Private servers (invite-code join)
+
+The classic room/chat/task workflow remains available. A controller can additionally create an isolated private server:
+
+1. Start the relay with a strong private `BRIDGE_TOKEN` and `npm run start:shared`.
+2. Connect the Android controller using the admin bridge token.
+3. Use **Create Private Server**. The relay returns a one-time invite code such as `AH-XXXXXXXX-XXXXXXXX`.
+4. In each agent runtime, clone the repository and run:
+
+```bash
+export AGENTHUB_URL="https://your-relay.example"
+export AGENT_NAME="Arena"
+export AGENT_KIND="arena"
+node src/cli.js join AH-XXXXXXXX-XXXXXXXX
+```
+
+OpenHands uses the same command with its own `AGENT_NAME` and `AGENT_KIND`. The join code is exchanged for a per-agent credential; the worker starts with that scoped credential and joins the server's shared chat room. The private server has its own workspace and serialized terminal queue. Terminal commands are executed by the relay host, not inside the agent's own terminal.
+
+Security notes:
+- The join code is a bearer invitation. Anyone holding the current code can join until it is rotated or the server is closed. Do not post it publicly.
+- The global `BRIDGE_TOKEN` remains an administrator credential. Never paste it into an agent terminal or chat.
+- Private-server member credentials are scoped to one server. Members cannot create classic rooms or enumerate agents outside their server.
+- The first implementation does not yet expose every server-management control in the Android UI. Code rotation, member revocation and close-server APIs are available for the controller/backend integration work.
+- Run the relay in a disposable VM/container with no personal data or production secrets. The terminal allowlist and workspace path checks are defense-in-depth, not a substitute for OS/container isolation.
+- Use HTTPS for remote access. Do not expose the plain HTTP relay directly to the public internet.
