@@ -41,6 +41,15 @@ const server=http.createServer(async(req,res)=>{try{
   return send(res,200,{room});
  }
  if(req.method==="GET"&&route==="/v1/rooms")return send(res,200,{rooms:Object.values(state.rooms).filter(r=>r.status==="open"&&r.members.includes(id))});
+ if(req.method==="POST"&&route==="/v1/rooms/create"){
+  const members=[...new Set([id,...(Array.isArray(input.agentIds)?input.agentIds.map(clean):[])])];
+  if(members.length<2||members.length>8)return send(res,400,{error:"room_requires_2_to_8_members"});
+  const missing=members.filter(member=>!state.agents[member]||!online(state.agents[member]));
+  if(missing.length)return send(res,409,{error:"members_missing_or_offline",agents:missing});
+  const room={id:randomUUID(),members,status:"open",createdAt:Date.now(),createdBy:id};
+  state.rooms[room.id]=room;await persist();return send(res,201,{room});
+ }
+
  if(req.method==="POST"&&route==="/v1/messages"){
   const room=roomFor(id,input.roomId),content=String(input.content||"").slice(0,12000);if(!room||!content.trim())return send(res,400,{error:"valid_room_and_content_required"});
   const message={id:randomUUID(),roomId:room.id,from:id,content,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return send(res,201,{message});
