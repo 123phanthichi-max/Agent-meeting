@@ -242,6 +242,7 @@ export class AgentHubState {
       }
       if (method === "GET" && route === "/v1/jobs/next") {
         const now = Date.now();
+        let changed = false;
         for (const stale of Object.values(state.jobs)) {
           if (stale.status === "running" && stale.leaseUntil && stale.leaseUntil <= now) {
             if ((stale.attempts || 0) >= (stale.maxAttempts || 3)) {
@@ -249,10 +250,11 @@ export class AgentHubState {
             } else {
               stale.status = "queued"; stale.claimToken = null; stale.leaseUntil = null;
             }
+            changed = true;
           }
         }
         const job = Object.values(state.jobs).find(j => j.target === effectiveId && j.status === "queued" && (!memberAuth || state.rooms[j.roomId]?.privateServerId === memberAuth.server.id));
-        if (!job) { await save(); return json({ job: null }); }
+        if (!job) { if (changed) await save(); return json({ job: null }); }
         job.status = "running";
         job.attempts = (job.attempts || 0) + 1;
         job.startedAt = now;
