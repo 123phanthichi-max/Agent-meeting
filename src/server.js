@@ -9,7 +9,7 @@ const TOKEN=process.env.BRIDGE_TOKEN||"", DATA=path.resolve(process.env.DATA_DIR
 const TTL=Number(process.env.HEARTBEAT_TTL_MS||45000), MAX=Number(process.env.MAX_BODY_BYTES||1048576);
 const SERVER_TERMINAL_ENABLED=process.env.SERVER_TERMINAL_ENABLED==="true";
 const SERVER_WORKSPACE=path.resolve(process.env.SERVER_WORKSPACE_ROOT||"./workspace");
-let terminalQueue=Promise.resolve();
+const terminalQueues=new Map();
 if(TOKEN.length<24){console.error("BRIDGE_TOKEN must be at least 24 characters");process.exit(1)}
 await mkdir(DATA,{recursive:true});
 if(SERVER_TERMINAL_ENABLED)await mkdir(SERVER_WORKSPACE,{recursive:true});
@@ -28,7 +28,7 @@ function hashSecret(value){return createHash("sha256").update(String(value)).dig
 function makeJoinCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const bytes=randomBytes(12);let out="AH-";for(let i=0;i<10;i++){out+=alphabet[bytes[i]%alphabet.length];if(i===4)out+="-"}return out}
 function makeCredential(){return "ahm_"+randomBytes(32).toString("base64url")}
 function findMemberCredential(token){const digest=hashSecret(token);for(const server of Object.values(state.privateServers)){for(const member of Object.values(server.members||{})){if(!member.revokedAt&&equal(member.credentialHash,digest))return {server,member}}}return null}
-async function runSharedTerminal(args){const task=terminalQueue.then(()=>runTerminalCommand({root:SERVER_WORKSPACE,command:args.command,cwd:args.cwd||"."}));terminalQueue=task.then(()=>undefined,()=>undefined);return task}
+async function runSharedTerminal(args){const key=args.serverId||"classic";const root=args.root||SERVER_WORKSPACE;const previous=terminalQueues.get(key)||Promise.resolve();const task=previous.then(()=>runTerminalCommand({root,command:args.command,cwd:args.cwd||"."}));terminalQueues.set(key,task.then(()=>undefined,()=>undefined));return task}
 async function recordTerminalEvent(room,id,agent,result,command,cwd,error){const event={type:"terminal.event",agent:{id,name:agent.name,kind:agent.kind},command:String(command||"").slice(0,2000),cwd:String(cwd||"."),ok:!error&&result.exitCode===0&&!result.timedOut,exitCode:result?.exitCode??null,timedOut:!!result?.timedOut,output:String(result?.output||"").slice(0,7000)};if(error)event.error=String(error.message||error).slice(0,500);state.messages.push({id:randomUUID(),roomId:room.id,from:effectiveId,content:JSON.stringify(event),createdAt:Date.now()});if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return event}
 const server=http.createServer(async(req,res)=>{try{
  if(req.method==="GET"&&req.url==="/health")return send(res,200,{ok:true,service:"agent-meeting-bridge",version:"0.1.0"});
@@ -110,7 +110,7 @@ const server=http.createServer(async(req,res)=>{try{
   const room=roomFor(effectiveId,input.roomId);if(!room)return send(res,403,{error:"room_access_denied"});
   const command=String(input.command||"");
   let result,event;
-  try{result=await runSharedTerminal({command,cwd:input.cwd||"."});event=await recordTerminalEvent(room,id,state.agents[effectiveId],result,command,input.cwd||".",null);return send(res,200,{result,event})}
+  try{const privateServer=room.privateServerId?state.privateServers[room.privateServerId]:null;result=await runSharedTerminal({serverId:privateServer?.id||"classic",root:privateServer?.workspacePath||SERVER_WORKSPACE,command,cwd:input.cwd||"."});event=await recordTerminalEvent(room,id,state.agents[effectiveId],result,command,input.cwd||".",null);return send(res,200,{result,event})}
   catch(error){event=await recordTerminalEvent(room,effectiveId,state.agents[effectiveId],{},command,input.cwd||".",error);return send(res,400,{error:String(error.message||error).slice(0,500),event})}
  }
  if(req.method==="POST"&&route==="/v1/messages"){
