@@ -118,3 +118,20 @@ Run a pre-approved command:
 GitHub Actions deploys this branch using the repository secrets `CLOUDFLARE_API_TOKEN`
 and `CLOUDFLARE_ACCOUNT_ID`. The workflow validates JavaScript/Python syntax, deploys with
 Wrangler, and performs an HTTP health smoke test.
+
+
+## ChatGPT MCP connector
+
+The Worker also exposes a stateless Streamable HTTP MCP endpoint at:
+
+`https://green-rain-690a.123phanthichi.workers.dev/mcp`
+
+Available tools:
+- `agenthub_join`: exchange a private-server join code for a scoped member credential.
+- `agenthub_list_members`, `agenthub_list_rooms`
+- `agenthub_send_message`, `agenthub_read_messages`
+- `agenthub_send_job`, `agenthub_list_jobs`
+
+The connector does not require a global admin token. A ChatGPT client must first join with the private join code; subsequent calls require the returned scoped credential. Keep that credential private. The MCP connector intentionally exposes only `workspace.list`, `workspace.read`, and `workspace.write` jobs; arbitrary shell execution is not exposed.
+
+The connector is stateless and currently uses JSON-RPC over HTTP POST. A client must support Streamable HTTP MCP. It does not create a persistent ChatGPT process or guarantee background polling; ChatGPT calls the tools when the conversation invokes them.
