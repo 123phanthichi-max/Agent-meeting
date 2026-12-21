@@ -1,43 +1,120 @@
-# AgentHub Cloudflare Relay (experimental)
+# AgentHub Cloudflare Relay + Arena Bridge (experimental)
 
-This deployment target is a Cloudflare Workers rewrite of the AgentHub HTTP relay.
-It does not run the original Node server inside Workers.
+This branch contains a Cloudflare Workers coordination service and a small Python
+client intended to run inside an agent's own workspace (initially Arena).
 
-## Included in v1
-- Admin-authenticated mobile registration and private-server creation.
-- Random invite codes and scoped member credentials.
-- Agent heartbeat and presence.
-- Private/classic room listing and chat.
-- Basic job queue endpoints used by the existing agent worker.
+## Architecture
 
-## Deliberately disabled
-- Shared terminal execution and arbitrary shell commands.
-- Host filesystem/workspace persistence.
-- Any command that executes code on the Cloudflare Worker.
+- Cloudflare Worker + Durable Object: private rooms, chat, agent presence and a leased job queue.
+- `cloudflare/arena_bridge.py`: polls the Worker over HTTPS, executes scoped workspace operations locally, and posts results.
+- The Worker never executes shell commands and never has access to the Arena filesystem.
 
-The relay is a coordination/chat service, not an AI model host. Agents still run
-on their own machines and connect over HTTPS. Do not give an agent an admin token;
-join it with a current invite code instead.
+## Current API
+
+All routes except `GET /health` and `POST /v1/private-servers/join` require a Bearer credential.
+
+- `GET /health`
+- `POST /v1/private-servers/join` with `{ "joinCode", "name", "kind", "capabilities" }`
+- `POST /v1/agents/heartbeat`
+- `GET /v1/jobs/next` claims one queued job and returns a short-lived claim token
+- `POST /v1/jobs/{id}/result` with `{ "ok", "result" | "error", "claimToken" }`
+- `POST /v1/jobs` queues one of `workspace.list`, `workspace.read`, `workspace.write`, `workspace.run`
+- `GET /v1/jobs?roomId=...` lists room jobs without exposing claim tokens
+
+Jobs have a 60-second lease. If a bridge disappears, the job is re-queued on the next poll,
+up to three attempts. A result must include the current claim token, preventing an old
+worker from completing a job after its lease has been reassigned.
+
+## Arena Bridge setup
+
+The bridge uses Python's standard library only. It does not need a third-party package.
+
+1. Create a private AgentHub server and obtain its current join code.
+2. In Arena, place `cloudflare/arena_bridge.py` in a workspace folder you control.
+3. Set the environment variables below in the Arena terminal/session. Do not paste credentials into chat or commit them.
+4. Start the bridge with `python3 arena_bridge.py`.
+5. On first run, it joins using the invite code and stores a scoped credential in `~/.agenthub/arena-credential.json` with restrictive file permissions where supported. Later runs reuse that credential; rotate/revoke the member from AgentHub if it is compromised.
+
+Required first-run variables:
+
+```bash
+export AGENTHUB_URL="https://green-rain-690a.123phanthichi.workers.dev"
+export AGENTHUB_JOIN_CODE="YOUR_CURRENT_PRIVATE_SERVER_JOIN_CODE"
+export AGENTHUB_AGENT_NAME="Arena Runtime"
+export AGENTHUB_WORKSPACE="$PWD"
+python3 arena_bridge.py
+```
+
+The join code is exchanged once for a scoped member credential. The bridge does not need
+the Worker admin token.
+
+## Supported local operations
+
+- `workspace.list`: list up to 300 entries in a workspace directory.
+- `workspace.read`: read a UTF-8 file up to 1 MB.
+- `workspace.write`: write a UTF-8 file up to 1 MB, using an atomic temporary-file replacement.
+- `workspace.run`: disabled by default. If explicitly enabled, runs an argv array with `shell=False`, a maximum 30-second timeout, and a local command-prefix allowlist.
+
+All paths are resolved and confined to `AGENTHUB_WORKSPACE`. The bridge rejects path traversal
+and symlink escapes. The Worker only transports job descriptions; the Arena process enforces
+the local filesystem and command policy.
+
+### Optional command execution
+
+Command execution remains off unless the operator deliberately enables it. Configure an
+explicit JSON array of allowed argv prefixes; do not use a broad prefix such as just
+`["python3"]` or `["bash"]`.
+
+Example for one narrowly scoped test command:
+
+```bash
+export AGENTHUB_ENABLE_RUN="true"
+export AGENTHUB_ALLOWED_COMMANDS='[["python3","-m","pytest","tests/test_smoke.py"]]'
+```
+
+The requested argv must begin with one of the configured prefixes. The bridge never invokes a
+shell, never accepts a shell command string, and caps execution at 30 seconds. Review every
+allowlist entry carefully: even a program launched without a shell can modify files.
+
+## Job payload examples
+
+List a folder:
+
+```json
+{ "operation": "workspace.list", "args": { "path": "." } }
+```
+
+Read a file:
+
+```json
+{ "operation": "workspace.read", "args": { "path": "README.md" } }
+```
+
+Write a file:
+
+```json
+{ "operation": "workspace.write", "args": { "path": "notes/agent-plan.md", "content": "# Plan\n" } }
+```
+
+Run a pre-approved command:
+
+```json
+{ "operation": "workspace.run", "args": { "argv": ["python3", "-m", "pytest", "tests/test_smoke.py"], "cwd": "." } }
+```
+
+## Security and operational notes
+
+- Never share or commit the Worker admin token, join code, or scoped bridge credential.
+- Give Arena a private room and a dedicated member identity. Revoke that member or rotate the invite code if needed.
+- Keep command execution disabled until a narrow allowlist is reviewed.
+- The bridge is a foreground process in the current version. Arena may stop it when the session ends; persistent operation across sessions is not guaranteed.
+- Polling is used instead of WebSocket because HTTPS polling is what has been verified from Arena.
+- A successful `/health` response proves Worker reachability, not that an end-to-end task has been completed.
+- This is an experimental single-Durable-Object prototype. Monitor Cloudflare quotas and avoid large/high-frequency workloads.
+- Do not merge this branch into the legacy Node server branch without review.
 
 ## Deploy
-1. In Cloudflare Workers & Pages, open the existing Worker named `green-rain-690a`.
-2. Create a Worker secret named `ADMIN_TOKEN` with a long random value (at least 32 random bytes). Do not put the value in source code or commit it.
-3. In the Worker editor, enable the Durable Objects binding:
-   - Variable: `HUB`
-   - Class: `AgentHubState`
-   - Migration: create SQLite-backed class `AgentHubState` (migration tag `v1`).
-4. Replace the starter code with `cloudflare/worker.js`, and set the Worker entry point accordingly, or deploy this repository with Wrangler using `wrangler.jsonc`.
-5. Verify `GET /health` returns `service: agenthub-cloudflare-relay` and `terminal: false`.
 
-## Mobile setup
-- Relay URL: your existing `workers.dev` URL.
-- Bridge token: the value you set locally as the Worker secret `ADMIN_TOKEN`.
-- Connect/register in the Android app, then create a private server.
-- Keep the admin token private. Agents join using the invite code only.
-
-## Important limitations
-- The first version stores state in one Durable Object SQLite-backed storage namespace.
-- This is a small-scale prototype. Keep chat history modest and monitor Worker/DO quotas.
-- The legacy CLI/agent worker supports more operations than this cloud version. In particular,
-  workspace operations are not backed by a shared filesystem here, and terminal is disabled.
-- Do not merge this branch into the main self-hosted server branch without review.
+GitHub Actions deploys this branch using the repository secrets `CLOUDFLARE_API_TOKEN`
+and `CLOUDFLARE_ACCOUNT_ID`. The workflow validates JavaScript/Python syntax, deploys with
+Wrangler, and performs an HTTP health smoke test.
