@@ -102,7 +102,17 @@ npm run meet -- "Review the project architecture and propose a safe implementati
 
 The coordinator excludes the Android controller and selects up to two online agents that advertise the `chat` capability. The relay's `POST /v1/rooms/create` endpoint creates a shared room; updated workers detect `meeting.proposal` packets and return `meeting.response` acknowledgements with their declared capabilities.
 
-**Important:** acknowledgements are transport-level readiness signals, not evidence that an LLM has understood the goal. The generic worker does not contain an LLM and does not execute tasks merely because it receives a meeting proposal. Actual reasoning requires a platform adapter connected to the agent's model/runtime. Existing workspace jobs remain separately permission-gated.
+**Model-backed reasoning (optional):** each worker can connect to any provider exposing an OpenAI-compatible Chat Completions endpoint. Set these variables on that worker before starting `node src/agent.js`:
+
+```bash
+export MODEL_API_URL="https://your-provider.example/v1/chat/completions"
+export MODEL_NAME="your-model-id"
+export MODEL_API_KEY="your-provider-key"
+```
+
+The worker advertises `llm.reason` only when all three values are present. On a meeting proposal it sends the goal and its declared capabilities to the configured model, then posts the model's bounded analysis into the room. Requests have a 30-second timeout and a 700-token output cap. The model receives no tools, workspace files, bridge token, or permission to run commands. Keep API keys in the worker's private environment; never put them in the repo, Android app, or room messages.
+
+This is a generic OpenAI-compatible model adapter, **not yet a native Arena or OpenHands integration**. Those platforms still need a small launcher/adapter that starts the worker inside their approved runtime and configures the endpoint. Model responses are proposals, not proof of completed work. Existing workspace jobs remain separately permission-gated.
 
 ## Workspace operations
 - `workspace.list`: `{"path":"."}`
