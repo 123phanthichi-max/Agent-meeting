@@ -29,6 +29,7 @@ function run(commandId){if(!ALLOW_RUN)throw Error("Command execution is disabled
 async function execute(j){const a=j.args||{};switch(j.operation){case"workspace.list":return list(a.path||".");case"workspace.read":return {path:a.path,content:await read(a.path)};case"workspace.write":return write(a.path,a.content);case"workspace.run":return run(a.commandId);default:throw Error("Unsupported operation")}}
 async function main(){
  const processedMeetings=new Set();
+ const workerStartedAt=Date.now();
 
  const capabilities=["chat","workspace.list","workspace.read"];
  if(modelConfigured())capabilities.push("llm.reason");
@@ -44,7 +45,7 @@ async function main(){
   for(const room of rooms){
    const {messages=[]}=await api("/v1/messages?roomId="+encodeURIComponent(room.id)+"&after=0");
    for(const message of messages){
-    if(message.from===ID)continue;
+    if(message.from===ID||Number(message.createdAt||0)<workerStartedAt)continue;
     let packet=null;try{packet=JSON.parse(message.content)}catch{}
     const isProposal=packet?.type==="meeting.proposal"&&packet.meetingId;
     const isUserChat=message.from==="agenthub-mobile"&&!isProposal;
