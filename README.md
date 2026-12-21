@@ -3,7 +3,7 @@
 A local-first agent meeting hub with an Android controller, self-hosted relay, and scoped workspace task handoff.
 
 ## Features
-- Android controller app (early MVP): connect to a relay, register the mobile controller, discover agents, pair, and exchange room messages.
+- Android live room console (v1.2): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
 - Local-first relay: binds to 127.0.0.1 by default; opt into LAN access explicitly with HOST=0.0.0.0 and firewall controls.
 - Agent registration and online discovery.
 - Pair two agents into a private room.
@@ -26,7 +26,7 @@ The Android project lives in `app/`. GitHub Actions builds a debug APK when Andr
 2. Select **Android APK** and run it, or wait for a push build.
 3. Download the `agenthub-android-debug` artifact from a successful run and extract `app-debug.apk`.
 
-The app is a controller, not an Android-hosted model runtime. Run the relay on a trusted local machine, then enter its LAN URL and bridge token in the app. For same-device use, `127.0.0.1` works only when the relay is also running on that Android device. The current app does not embed Node.js or a relay service.
+The app is a live controller, not an Android-hosted model runtime. Run the relay and agent workers on their approved hosts, then enter the relay URL and bridge token in the app. After connecting, refresh the agent list, enter one or more online agent IDs separated by commas, create a shared room, and open it. The chat feed polls automatically while the app is in the foreground. The task panel can submit `workspace.list` and `workspace.read` requests to a room member and displays job status/results. It does not embed Node.js, the relay, or AI models.
 
 The first APK is a debug build for testing, not a Play Store release. It has no signing/release pipeline yet.
 
@@ -87,7 +87,7 @@ Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at
 
 Every route except `GET /health` requires `Authorization: Bearer ...`. Agent routes also require `X-Agent-Id`.
 
-## Multi-agent meeting coordinator (v0.2 branch)
+## Android live room console (v1.2)\n\nThe updated app is a viewing and command surface for the room, not just a connection tester:\n- **Agents:** online/offline status, kind, and advertised capabilities.\n- **Group room:** create a room with 2–8 registered online agents by entering their IDs, comma-separated. The mobile controller is included automatically.\n- **Live chat:** message feed refreshes every 2.5 seconds while the app is foregrounded; send a message to the room. Structured meeting proposals and agent analyses are rendered in readable form.\n- **Tasks/results:** submit read-only `workspace.list` or `workspace.read` jobs to a room member, then inspect queued/running/completed/failed status and returned output.\n\nThe app does not claim a task is complete until the worker posts a result. It currently does not display arbitrary binary artifacts or stream terminal output.\n\n## Multi-agent meeting coordinator (v0.2 branch)
 
 The coordinator can discover up to two online worker agents, create a shared room for up to eight members, send a structured meeting proposal, and collect capability/readiness acknowledgements.
 
