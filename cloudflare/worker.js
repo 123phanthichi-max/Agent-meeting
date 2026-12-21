@@ -96,6 +96,8 @@ export class AgentHubState {
         const codeHash = await hash(code);
         const server = Object.values(state.privateServers).find(s => s.status === "open" && safeEqual(s.joinCodeHash, codeHash));
         if (!server) return json({ error: "invalid_or_revoked_join_code" }, 401);
+        const room = state.rooms[server.roomId];
+        if (!room || room.status !== "open") return json({ error: "server_room_missing" }, 500);
         const name = clean(input.name || "Agent");
         const kind = clean(input.kind || "generic");
         if (!name) return json({ error: "agent_name_required" }, 400);
@@ -104,8 +106,6 @@ export class AgentHubState {
         const member = { id: agentId, name, kind, credentialHash: await hash(credential), joinedAt: Date.now(), lastSeen: Date.now(), revokedAt: null };
         server.members[agentId] = member;
         state.agents[agentId] = { id: agentId, name, kind, capabilities: Array.isArray(input.capabilities) ? input.capabilities.slice(0, 30) : ["chat"], lastSeen: Date.now() };
-        const room = state.rooms[server.roomId];
-        if (!room) return json({ error: "server_room_missing" }, 500);
         room.members.push(agentId);
         await save();
         return json({ server: { id: server.id, name: server.name, roomId: server.roomId }, agent: { id: agentId, name, kind }, credential }, 201);
@@ -179,7 +179,10 @@ export class AgentHubState {
         const room = state.rooms[roomId];
         if (!room || room.status !== "open" || !room.members.includes(effectiveId)) return null;
         if (memberAuth && room.privateServerId !== memberAuth.server.id) return null;
-        if (!memberAuth && room.privateServerId) return null;
+        if (!memberAuth && room.privateServerId) {
+          const ownerServer = state.privateServers[room.privateServerId];
+          if (!admin || !ownerServer || ownerServer.createdBy !== effectiveId) return null;
+        }
         return room;
       };
       if (method === "POST" && route === "/v1/rooms/create") {
@@ -197,11 +200,14 @@ export class AgentHubState {
         if (!other || other === effectiveId || !state.agents[other]) return json({ error: "other_agent_not_found" }, 404);
         if (!online(state.agents[other])) return json({ error: "other_agent_offline" }, 409);
         let room = Object.values(state.rooms).find(r => r.status === "open" && r.members.includes(effectiveId) && r.members.includes(other) && (memberAuth ? r.privateServerId === memberAuth.server.id : !r.privateServerId));
-        if (!room) { room = { id: uuid(), members: [effectiveId, other], status: "open", createdAt: Date.now() }; state.rooms[room.id] = room; await save(); }
+        if (!room) {
+          room = { id: uuid(), members: [effectiveId, other], status: "open", createdAt: Date.now(), ...(memberAuth ? { privateServerId: memberAuth.server.id } : {}) };
+          state.rooms[room.id] = room; await save();
+        }
         return json({ room });
       }
       if (method === "GET" && route === "/v1/rooms") {
-        return json({ rooms: Object.values(state.rooms).filter(r => r.status === "open" && r.members.includes(effectiveId) && (memberAuth ? r.privateServerId === memberAuth.server.id : !r.privateServerId)) });
+        return json({ rooms: Object.values(state.rooms).filter(r => r.status === "open" && r.members.includes(effectiveId) && (memberAuth ? r.privateServerId === memberAuth.server.id : (!r.privateServerId || (admin && state.privateServers[r.privateServerId]?.createdBy === effectiveId))) ) });
       }
       if (method === "POST" && route === "/v1/messages") {
         const room = roomFor(input.roomId), content = String(input.content || "").slice(0, 12000);
@@ -221,25 +227,57 @@ export class AgentHubState {
         const ops = ["workspace.list", "workspace.read", "workspace.write", "workspace.run"];
         if (!room || !room.members.includes(target) || target === effectiveId) return json({ error: "job_target_must_be_room_member" }, 403);
         if (!ops.includes(input.operation)) return json({ error: "unsupported_operation" }, 400);
-        const job = { id: uuid(), roomId: room.id, from: effectiveId, target, operation: input.operation, args: input.args || {}, status: "queued", createdAt: Date.now() };
+        const args = input.args && typeof input.args === "object" && !Array.isArray(input.args) ? input.args : {};
+        if (JSON.stringify(args).length > 32_000) return json({ error: "job_args_too_large" }, 413);
+        if (input.operation === "workspace.run") {
+          if (!Array.isArray(args.argv) || args.argv.length < 1 || args.argv.length > 24 || args.argv.some(x => typeof x !== "string" || x.length > 500))
+            return json({ error: "workspace_run_requires_argv_array" }, 400);
+        }
+        const now = Date.now();
+        for (const [jid, old] of Object.entries(state.jobs)) {
+          if ((old.finishedAt && now - old.finishedAt > 86_400_000) || (old.createdAt && now - old.createdAt > 604_800_000)) delete state.jobs[jid];
+        }
+        const job = { id: uuid(), roomId: room.id, from: effectiveId, target, operation: input.operation, args, status: "queued", attempts: 0, maxAttempts: 3, createdAt: now };
         state.jobs[job.id] = job; await save(); return json({ job }, 201);
       }
       if (method === "GET" && route === "/v1/jobs/next") {
+        const now = Date.now();
+        for (const stale of Object.values(state.jobs)) {
+          if (stale.status === "running" && stale.leaseUntil && stale.leaseUntil <= now) {
+            if ((stale.attempts || 0) >= (stale.maxAttempts || 3)) {
+              stale.status = "failed"; stale.error = "worker_lease_expired"; stale.finishedAt = now;
+            } else {
+              stale.status = "queued"; stale.claimToken = null; stale.leaseUntil = null;
+            }
+          }
+        }
         const job = Object.values(state.jobs).find(j => j.target === effectiveId && j.status === "queued" && (!memberAuth || state.rooms[j.roomId]?.privateServerId === memberAuth.server.id));
-        if (!job) return json({ job: null });
-        job.status = "running"; job.startedAt = Date.now(); await save(); return json({ job });
+        if (!job) { await save(); return json({ job: null }); }
+        job.status = "running";
+        job.attempts = (job.attempts || 0) + 1;
+        job.startedAt = now;
+        job.leaseUntil = now + 60_000;
+        job.claimToken = newCredential();
+        await save();
+        return json({ job });
       }
       const jm = route.match(/^\/v1\/jobs\/([a-f0-9-]+)\/result$/);
       if (method === "POST" && jm) {
         const job = state.jobs[jm[1]];
-        if (!job || job.target !== effectiveId || job.status !== "running" || (memberAuth && state.rooms[job.roomId]?.privateServerId !== memberAuth.server.id)) return json({ error: "job_not_found_or_not_owned" }, 404);
-        job.status = input.ok ? "complete" : "failed"; job.result = input.result ?? null; job.error = input.error ? String(input.error).slice(0, 2000) : null; job.finishedAt = Date.now();
-        await save(); return json({ job });
+        if (!job || job.target !== effectiveId || job.status !== "running" || !safeEqual(job.claimToken, input.claimToken || "") || (memberAuth && state.rooms[job.roomId]?.privateServerId !== memberAuth.server.id))
+          return json({ error: "job_not_found_or_claim_invalid" }, 404);
+        job.status = input.ok ? "complete" : "failed";
+        job.result = input.result ?? null;
+        job.error = input.error ? String(input.error).slice(0, 2000) : null;
+        job.finishedAt = Date.now(); job.leaseUntil = null; job.claimToken = null;
+        await save(); return json({ job: { id: job.id, status: job.status, result: job.result, error: job.error, finishedAt: job.finishedAt } });
       }
       if (method === "GET" && route === "/v1/jobs") {
         const room = roomFor(url.searchParams.get("roomId"));
         if (!room) return json({ error: "room_access_denied" }, 403);
-        return json({ jobs: Object.values(state.jobs).filter(j => j.roomId === room.id && (j.from === effectiveId || j.target === effectiveId)).slice(-100) });
+        const jobs = Object.values(state.jobs).filter(j => j.roomId === room.id && (j.from === effectiveId || j.target === effectiveId)).slice(-100)
+          .map(({ claimToken, ...safeJob }) => safeJob);
+        return json({ jobs });
       }
       return json({ error: "not_found" }, 404);
     });
