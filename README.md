@@ -87,7 +87,17 @@ Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at
 
 Every route except `GET /health` requires `Authorization: Bearer ...`. Agent routes also require `X-Agent-Id`.
 
-## Android live room console (v1.2)\n\nThe updated app is a viewing and command surface for the room, not just a connection tester:\n- **Agents:** online/offline status, kind, and advertised capabilities.\n- **Group room:** create a room with 2–8 registered online agents by entering their IDs, comma-separated. The mobile controller is included automatically.\n- **Live chat:** message feed refreshes every 2.5 seconds while the app is foregrounded; send a message to the room. Workers respond to messages from the mobile controller when configured with a model endpoint; structured meeting proposals, agent replies, and analyses are rendered in readable form. Workers do not automatically answer one another's replies, preventing an uncontrolled reply loop.\n- **Tasks/results:** submit read-only `workspace.list` or `workspace.read` jobs to a room member, then inspect queued/running/completed/failed status and returned output.\n\nThe app does not claim a task is complete until the worker posts a result. The first artifact workflow is text-file based: ask a worker to create a new file, then request a read to inspect it. It currently does not display arbitrary binary artifacts or stream terminal output.\n\n## Multi-agent meeting coordinator (v0.2 branch)
+## Android live room console (v1.3)
+
+The Android app provides a mobile command center:
+- Online/offline agent discovery and group-room creation.
+- Live chat polling and sending user instructions.
+- A **Shared Terminal** transcript showing each server-side command, its agent, exit status, and bounded output.
+- A task board for workspace list/read/write jobs and returned results.
+
+The chat/task-board path remains available even when the shared terminal is disabled. The app does not embed the relay or an AI model.
+
+## Multi-agent meeting coordinator (v0.2 branch)
 
 The coordinator can discover up to two online worker agents, create a shared room for up to eight members, send a structured meeting proposal, and collect capability/readiness acknowledgements.
 
@@ -110,7 +120,7 @@ export MODEL_NAME="your-model-id"
 export MODEL_API_KEY="your-provider-key"
 ```
 
-The worker advertises `llm.reason` only when all three values are present. On a meeting proposal it sends the goal and its declared capabilities to the configured model, then posts the model's bounded analysis into the room. Requests have a 30-second timeout and a 700-token output cap. The model receives no tools, workspace files, bridge token, or permission to run commands. Keep API keys in the worker's private environment; never put them in the repo, Android app, or room messages.
+The worker advertises `llm.reason` only when all three values are present. On a meeting proposal it sends the goal and its declared capabilities to the configured model, then posts the model's bounded analysis into the room. Requests have a 30-second timeout and a 700-token output cap. By default the model receives no tools or workspace files. If remote terminal access is explicitly enabled on the worker and server, it receives one `terminal_exec` tool; the model does not receive the bridge token. Keep API keys in the worker's private environment; never put them in the repo, Android app, or room messages.
 
 Arena and OpenHands sidecar launchers are now provided under `integrations/arena/` and `integrations/openhands/`. See [`integrations/README.md`](integrations/README.md) for setup. They run the generic worker inside an approved runtime and use a separately configured OpenAI-compatible model endpoint. They are **sidecar adapters, not native platform plugins**: they do not inject messages into the platform's built-in agent or extract its private model credentials. A future native tool/plugin hook is needed for that deeper integration. Model responses are proposals, not proof of completed work. Existing workspace jobs remain separately permission-gated.
 
@@ -137,7 +147,7 @@ Implemented in source: discovery, pairing, chat API, bounded workspace job queue
 
 ## Two ways to work with AgentHub
 
-1. **Room/chat + task board (existing):** send instructions, inspect agent replies, and assign workspace list/read/write jobs.
-2. **Agent-driven shared terminal (optional):** set `ALLOW_WORKSPACE_TERMINAL=true` on a worker with a configured model endpoint. The model may call `terminal_exec` to run one allowlisted, non-interactive command inside that worker's `WORKSPACE_ROOT`. Each command and output is recorded as a `terminal.event` in the room and shown in the Android Shared Terminal panel.
+1. **Room/chat + task board:** send instructions, inspect agent replies, and assign workspace list/read/write jobs.
+2. **Shared server terminal:** set `SERVER_TERMINAL_ENABLED=true` and `SERVER_WORKSPACE_ROOT=/path/to/shared/project` on the relay host, then set `ALLOW_REMOTE_TERMINAL=true` on each worker. With a configured OpenAI-compatible model endpoint that supports function calling, agents can request terminal commands from the shared server. Both agents operate on the same server-side workspace. The relay records each command and output as a `terminal.event` in the room.
 
-The relay is the shared coordination point and transcript store. It does not execute commands on its own host. Each connected worker executes commands locally in its own workspace. The terminal is opt-in, uses `shell:false`, blocks shell chaining/pipes/redirections, caps output and runtime, and has a configurable executable allowlist. It is not a full interactive PTY; commands requiring keyboard input are unsupported.
+The server terminal is opt-in, executes one command at a time with `shell:false`, a configurable executable allowlist, bounded output, and a 120-second timeout. It blocks shell chaining, pipes, redirects, multiline commands, and interactive prompts. It is a shared non-interactive command runner, not a full PTY. Because the relay host executes commands, run it in a dedicated isolated VM/container with a dedicated project directory and no personal or production secrets. The old chat/task-board path remains available independently. See [the integration guide](integrations/README.md) for server and worker setup.
