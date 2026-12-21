@@ -102,7 +102,7 @@ class MainActivity : Activity() {
         actionButton(connection, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
 
         val agents = card(page, "02  /  ĐỘI NGŨ AGENT", "Xem agent nào đang trực tuyến và khả năng của chúng")
-        agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena,openhands")
+        agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena-worker,openhands-worker")
         agents.addView(agentIds); agents.addView(space(12))
         actionButton(agents, "LÀM MỚI DANH SÁCH AGENT", false) { refreshAgents() }
         agentsOutput = outputView("Chưa tải danh sách agent.")
@@ -124,7 +124,7 @@ class MainActivity : Activity() {
         actionButton(chat, "GỬI VÀO PHÒNG", true) { sendMessage() }
 
         val tasks = card(page, "05  /  NHIỆM VỤ & THÀNH QUẢ", "Giao yêu cầu đọc workspace và xem kết quả trả về")
-        targetAgent = field("Agent ID nhận nhiệm vụ", "arena")
+        targetAgent = field("Agent ID nhận nhiệm vụ", "arena-worker")
         operation = field("Operation: workspace.list / read / write", "workspace.list")
         taskPath = field("Đường dẫn tương đối trong workspace", ".")
         taskContent = multiField("Nội dung file mới (chỉ dùng với workspace.write)")
