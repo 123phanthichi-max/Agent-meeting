@@ -2,7 +2,6 @@ package com.agenthub.mobile
 
 import android.app.Activity
 import android.os.Bundle
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -22,6 +21,8 @@ class MainActivity : Activity() {
     private lateinit var message: EditText
     private lateinit var output: TextView
     private val agentId = "agenthub-mobile"
+    @Volatile private var activeBase = ""
+    @Volatile private var activeToken = ""
     private val prefs by lazy { getSharedPreferences("agenthub", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -143,6 +144,8 @@ class MainActivity : Activity() {
 
     private fun runRequest(work: () -> String) {
         show("Đang xử lý…")
+        activeBase = base()
+        activeToken = authToken()
         executor.execute {
             try {
                 val result = work()
@@ -154,11 +157,11 @@ class MainActivity : Activity() {
     }
 
     private fun api(method: String, path: String, body: JSONObject?): String {
-        val connection = (URL(base() + path).openConnection() as HttpURLConnection)
+        val connection = (URL(activeBase + path).openConnection() as HttpURLConnection)
         connection.requestMethod = method
         connection.connectTimeout = 8000
         connection.readTimeout = 12000
-        connection.setRequestProperty("Authorization", "Bearer " + authToken())
+        connection.setRequestProperty("Authorization", "Bearer " + activeToken)
         connection.setRequestProperty("X-Agent-Id", agentId)
         connection.setRequestProperty("Accept", "application/json")
         if (body != null) {
