@@ -12,9 +12,9 @@ class MockContext {
   async blockConcurrencyWhile(fn) { return fn(); }
 }
 
-const state = new AgentHubState(new MockContext(), {});
 const base = "https://agenthub.test";
 const admin = "test-admin-token";
+const state = new AgentHubState(new MockContext(), { ADMIN_TOKEN: admin });
 
 async function call(path, { method = "GET", token = admin, agentId, body } = {}) {
   const headers = {};
