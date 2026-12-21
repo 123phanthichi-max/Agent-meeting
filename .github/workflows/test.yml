@@ -25,3 +25,5 @@ jobs:
       - run: node --check src/server.js
       - run: node --check src/agent.js
       - run: node --check src/cli.js
+
+      - run: node --check src/orchestrator.js
