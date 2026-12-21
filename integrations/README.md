@@ -57,3 +57,14 @@ The sidecar's model endpoint is configured separately from the platform's native
 - The shared bridge token is currently a high-trust credential. Only connect trusted runtimes; use a private HTTPS relay and rotate the token if exposed.
 - This sidecar is a bridge participant, not a native Arena/OpenHands plugin. The platform's own agent does not automatically receive messages as native chat turns. A future native tool/plugin hook is needed for that deeper integration.
 - A model response is a proposal, not proof that the platform agent performed or verified work.
+
+
+## Shared workspace terminal (optional)
+
+Set `ALLOW_WORKSPACE_TERMINAL=true` in the worker's private runtime environment to let its configured model call the AgentHub terminal tool. The worker runs each command inside its own `WORKSPACE_ROOT`, with `shell:false`, a command allowlist, no pipes/redirections/command chaining, a 120-second maximum, and bounded output. The default allowlist is:
+
+`git,npm,node,python,python3,pytest,ls,pwd,cat,find,grep,sed,head,tail,tar,unzip,zip,cmake,make,gradle,java,godot,blender`
+
+Override it with `TERMINAL_ALLOWED_COMMANDS` as a comma-separated list of executable names available in that runtime. Commands are non-interactive and execute one at a time. Interactive shells, terminal prompts, pipelines, redirects, and arbitrary shell scripts are not supported. Keep the allowlist narrow and only enable this for trusted agent runtimes.
+
+Each command and its bounded output are posted as a `terminal.event` in the shared room, so the Android console can display the terminal transcript. The relay coordinates and records; commands execute on the connected worker host, not on the relay machine. The existing chat and workspace job workflow remains available independently.
