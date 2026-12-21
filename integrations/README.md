@@ -64,13 +64,14 @@ The sidecar's model endpoint is configured separately from the platform's native
 Enable the terminal on the **relay server host**, not on each worker. Set these variables in the relay server's private environment:
 
 ```bash
-export SERVER_TERMINAL_ENABLED=true
+export BRIDGE_TOKEN="your-long-random-token"
+export HOST="0.0.0.0" # only behind HTTPS reverse proxy/firewall
 export SERVER_WORKSPACE_ROOT="/srv/agenthub/workspace"
 export TERMINAL_ALLOWED_COMMANDS="git,npm,node,python,python3,pytest,ls,pwd,cat,find,grep,sed,head,tail,tar,unzip,zip,cmake,make,gradle,java,godot,blender"
-npm start
+npm run start:shared
 ```
 
-Create the workspace directory and place or clone the project there before asking agents to work. Both Arena and OpenHands will use this same server-side directory when they call the terminal tool.
+The `start:shared` launcher enables the server terminal and creates the workspace/data directories. Set `HOST=0.0.0.0` only when the server is protected by an HTTPS reverse proxy and firewall. Create or clone the project into the shared workspace before asking agents to work. Both Arena and OpenHands will use this same server-side directory when they call the terminal tool.
 
 On each worker, set:
 
