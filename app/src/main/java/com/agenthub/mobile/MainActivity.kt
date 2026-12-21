@@ -51,6 +51,11 @@ class MainActivity : Activity() {
         peerId = field("Agent ID cần ghép cặp", "openhands")
         roomId = field("Room ID", "")
         message = field("Tin nhắn", "")
+        page.addView(baseUrl)
+        page.addView(token)
+        page.addView(peerId)
+        page.addView(roomId)
+        page.addView(message)
 
         button(page, "Kết nối / đăng ký AgentHub Mobile") { connect() }
         button(page, "Làm mới danh sách agent") { request("GET", "/v1/agents", null) }
@@ -73,17 +78,8 @@ class MainActivity : Activity() {
             setText(value)
             textSize = 15f
         }
-        val params = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        params.bottomMargin = 8
-        (findViewById<LinearLayout?>(android.R.id.content)) // no-op; keeps this helper view-only
-        pendingFields.add(edit)
         return edit
     }
-
-    private val pendingFields = mutableListOf<EditText>()
 
     private fun button(parent: LinearLayout, label: String, action: () -> Unit) {
         parent.addView(Button(this).apply {
@@ -119,7 +115,10 @@ class MainActivity : Activity() {
         runRequest {
             val result = api("POST", "/v1/rooms/pair", JSONObject().put("agentId", peer))
             val room = JSONObject(result).optJSONObject("room")
-            if (room != null) roomId.setText(room.optString("id"))
+            if (room != null) {
+                val newRoomId = room.optString("id")
+                runOnUiThread { roomId.setText(newRoomId) }
+            }
             result
         }
     }
