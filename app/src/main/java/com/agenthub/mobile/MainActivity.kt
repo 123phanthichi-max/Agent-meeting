@@ -272,7 +272,7 @@ class MainActivity : Activity() {
             val p = JSONObject(raw)
             when (p.optString("type")) {
                 "meeting.proposal" -> "📣 ĐỀ XUẤT CUỘC HỌP\n" + p.optString("goal")
-                "meeting.response" -> {
+                "meeting.response", "chat.response" -> {
                     val a = p.optJSONObject("agent")
                     val analysis = p.optString("analysis", p.optString("modelStatus", "Đã phản hồi"))
                     "🤖 " + (a?.optString("name") ?: "Agent") + " · " + p.optString("status") +
