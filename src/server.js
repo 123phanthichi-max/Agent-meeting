@@ -3,7 +3,7 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-const PORT=Number(process.env.PORT||8787), HOST=process.env.HOST||"0.0.0.0";
+const PORT=Number(process.env.PORT||8787), HOST=process.env.HOST||"127.0.0.1";
 const TOKEN=process.env.BRIDGE_TOKEN||"", DATA=path.resolve(process.env.DATA_DIR||"./data");
 const TTL=Number(process.env.HEARTBEAT_TTL_MS||45000), MAX=Number(process.env.MAX_BODY_BYTES||1048576);
 if(TOKEN.length<24){console.error("BRIDGE_TOKEN must be at least 24 characters");process.exit(1)}
