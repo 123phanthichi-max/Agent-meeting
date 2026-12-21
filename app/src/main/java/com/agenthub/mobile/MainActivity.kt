@@ -2,6 +2,8 @@ package com.agenthub.mobile
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -24,6 +26,23 @@ class MainActivity : Activity() {
     @Volatile private var activeBase = ""
     @Volatile private var activeToken = ""
     private val prefs by lazy { getSharedPreferences("agenthub", MODE_PRIVATE) }
+    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    @Volatile private var registered = false
+    private val heartbeatRunnable = object : Runnable {
+        override fun run() {
+            if (!registered) return
+            activeBase = base()
+            activeToken = authToken()
+            executor.execute {
+                try {
+                    api("POST", "/v1/agents/heartbeat", JSONObject())
+                } catch (e: Exception) {
+                    runOnUiThread { show("Heartbeat lỗi: " + (e.message ?: "Không xác định")) }
+                }
+            }
+            heartbeatHandler.postDelayed(this, 15000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,8 +64,8 @@ class MainActivity : Activity() {
             textSize = 14f
         })
 
-        baseUrl = field("Relay URL", "http://192.168.1.10:8787")
-        baseUrl.setText(prefs.getString("url", "http://127.0.0.1:8787"))
+        baseUrl = field("Relay URL (ví dụ http://192.168.1.10:8787)", "")
+        baseUrl.setText(prefs.getString("url", ""))
         token = field("Bridge token", "")
         token.inputType = 129
         peerId = field("Agent ID cần ghép cặp", "openhands")
@@ -106,7 +125,13 @@ class MainActivity : Activity() {
                 .put("name", "AgentHub Mobile")
                 .put("kind", "mobile-controller")
                 .put("capabilities", org.json.JSONArray().put("chat"))
-            api("POST", "/v1/agents/register", body)
+            val result = api("POST", "/v1/agents/register", body)
+            runOnUiThread {
+                registered = true
+                heartbeatHandler.removeCallbacks(heartbeatRunnable)
+                heartbeatHandler.postDelayed(heartbeatRunnable, 15000)
+            }
+            result
         }
     }
 
@@ -181,7 +206,19 @@ class MainActivity : Activity() {
         if (::output.isInitialized) output.text = text
     }
 
+    override fun onPause() {
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (registered) heartbeatHandler.post(heartbeatRunnable)
+    }
+
     override fun onDestroy() {
+        registered = false
+        heartbeatHandler.removeCallbacks(heartbeatRunnable)
         executor.shutdownNow()
         super.onDestroy()
     }
