@@ -1,3 +1,5 @@
+import { handleMcp } from "./mcp.js";
+
 const TTL = 45_000;
 const MAX_BODY = 1_048_576;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -67,6 +69,7 @@ export class AgentHubState {
       if (method === "OPTIONS") return json({ ok: true });
       if (method === "GET" && route === "/health")
         return json({ ok: true, service: "agenthub-cloudflare-relay", version: "1.0.0", terminal: false });
+      if (route === "/mcp") return handleMcp(request, state, save);
 
       let input = {};
       if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
