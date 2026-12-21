@@ -13,27 +13,36 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var baseUrl: EditText
     private lateinit var token: EditText
-    private lateinit var peerId: EditText
+    private lateinit var agentIds: EditText
     private lateinit var roomId: EditText
     private lateinit var message: EditText
+    private lateinit var targetAgent: EditText
+    private lateinit var operation: EditText
+    private lateinit var taskPath: EditText
     private lateinit var output: TextView
+    private lateinit var agentsOutput: TextView
+    private lateinit var chatFeed: TextView
+    private lateinit var jobsFeed: TextView
     private lateinit var statusPill: TextView
     private val agentId = "agenthub-mobile"
     @Volatile private var activeBase = ""
     @Volatile private var activeToken = ""
     private val prefs by lazy { getSharedPreferences("agenthub", MODE_PRIVATE) }
-    private val heartbeatHandler = Handler(Looper.getMainLooper())
+    private val handler = Handler(Looper.getMainLooper())
     @Volatile private var registered = false
-
+    private var activeRoom = ""
+    private val seenMessages = HashSet<String>()
     private val bg = Color.rgb(9, 14, 27)
     private val panel = Color.rgb(19, 28, 47)
     private val panel2 = Color.rgb(25, 37, 59)
@@ -44,16 +53,19 @@ class MainActivity : Activity() {
     private val heartbeatRunnable = object : Runnable {
         override fun run() {
             if (!registered) return
-            activeBase = base()
-            activeToken = authToken()
             executor.execute {
-                try {
-                    api("POST", "/v1/agents/heartbeat", JSONObject())
-                } catch (e: Exception) {
-                    runOnUiThread { show("Heartbeat lỗi: " + (e.message ?: "Không xác định"), false) }
-                }
+                try { api("POST", "/v1/agents/heartbeat", JSONObject()) }
+                catch (e: Exception) { runOnUiThread { show("Heartbeat lỗi: " + (e.message ?: "Không xác định"), false) } }
             }
-            heartbeatHandler.postDelayed(this, 15000)
+            handler.postDelayed(this, 15000)
+        }
+    }
+
+    private val liveRunnable = object : Runnable {
+        override fun run() {
+            if (!registered) return
+            if (activeRoom.isNotBlank()) refreshRoom()
+            handler.postDelayed(this, 2500)
         }
     }
 
@@ -61,286 +73,288 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        window.decorView.systemUiVisibility = 0
-
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(bg)
-            clipToPadding = false
-            isFillViewport = true
-        }
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(22), dp(20), dp(30))
-        }
+        val scroll = ScrollView(this).apply { setBackgroundColor(bg); clipToPadding = false; isFillViewport = true }
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(22), dp(20), dp(30)) }
         scroll.addView(page)
         setContentView(scroll)
 
-        val brandRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val brand = TextView(this).apply {
-            text = "AGENTHUB"
-            textSize = 12f
-            letterSpacing = 0.22f
-            setTextColor(accent)
-            typeface = Typeface.DEFAULT_BOLD
-        }
-        brandRow.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-        statusPill = TextView(this).apply {
-            text = "●  CHƯA KẾT NỐI"
-            textSize = 10f
-            letterSpacing = 0.05f
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(muted)
-            background = rounded(panel2, 30)
+        val brandRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        brandRow.addView(label("AGENTHUB", accent, 12f).apply { letterSpacing = 0.22f; typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
+        statusPill = label("●  CHƯA KẾT NỐI", muted, 10f).apply {
+            letterSpacing = 0.05f; typeface = Typeface.DEFAULT_BOLD; background = rounded(panel2, 30)
             setPadding(dp(11), dp(7), dp(11), dp(7))
         }
         brandRow.addView(statusPill)
         page.addView(brandRow)
-
-        val title = TextView(this).apply {
+        page.addView(TextView(this).apply {
             text = "Your AI\ncommand center."
-            textSize = 32f
-            setTextColor(white)
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setLineSpacing(dp(1).toFloat(), 1.0f)
+            textSize = 32f; setTextColor(white); typeface = Typeface.create("sans-serif", Typeface.BOLD)
             setPadding(0, dp(24), 0, dp(6))
-        }
-        page.addView(title)
-        page.addView(label("Kết nối các agent. Trao đổi trong một không gian riêng.", muted, 14f))
+        })
+        page.addView(label("Một phòng họp chung. Mọi cuộc trao đổi và sản phẩm đều nằm trong tầm mắt.", muted, 14f))
         page.addView(space(22))
 
-        val connectionCard = card(page, "01  /  KẾT NỐI", "Địa chỉ relay và khóa truy cập")
-        baseUrl = field("http://192.168.1.10:8787", "")
-        baseUrl.setText(prefs.getString("url", ""))
-        token = field("Bridge token", "")
-        token.inputType = 129
-        connectionCard.addView(baseUrl)
-        connectionCard.addView(space(10))
-        connectionCard.addView(token)
-        connectionCard.addView(space(14))
-        actionButton(connectionCard, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
+        val connection = card(page, "01  /  KẾT NỐI", "Kết nối tới relay đang chạy trên máy chủ")
+        baseUrl = field("Relay URL, ví dụ https://...", prefs.getString("url", "") ?: "")
+        token = field("Bridge token", "").apply { inputType = 129 }
+        connection.addView(baseUrl); connection.addView(space(10)); connection.addView(token); connection.addView(space(14))
+        actionButton(connection, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
 
-        val agentsCard = card(page, "02  /  AGENTS", "Tìm và ghép nối một agent khác")
-        peerId = field("Agent ID, ví dụ: openhands", "openhands")
-        agentsCard.addView(peerId)
-        agentsCard.addView(space(12))
-        actionRow(agentsCard,
-            "LÀM MỚI AGENTS" to { request("GET", "/v1/agents", null) },
-            "GHÉP CẶP" to { pair() }
-        )
+        val agents = card(page, "02  /  ĐỘI NGŨ AGENT", "Xem agent nào đang trực tuyến và khả năng của chúng")
+        agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena,openhands")
+        agents.addView(agentIds); agents.addView(space(12))
+        actionButton(agents, "LÀM MỚI DANH SÁCH AGENT", false) { refreshAgents() }
+        agentsOutput = outputView("Chưa tải danh sách agent.")
+        agents.addView(space(10)); agents.addView(agentsOutput)
 
-        val roomsCard = card(page, "03  /  ROOMS", "Không gian hội thoại giữa các agent")
+        val rooms = card(page, "03  /  PHÒNG HỌP", "Tạo một phòng chung để các agent và bạn cùng tham gia")
         roomId = field("Room ID", "")
-        roomsCard.addView(roomId)
-        roomsCard.addView(space(12))
-        actionButton(roomsCard, "LÀM MỚI PHÒNG", false) { request("GET", "/v1/rooms", null) }
-
-        val chatCard = card(page, "04  /  MESSAGES", "Đọc và gửi tin nhắn trong phòng")
-        message = field("Viết tin nhắn...", "")
-        chatCard.addView(message)
-        chatCard.addView(space(12))
-        actionRow(chatCard,
-            "TẢI TIN NHẮN" to { loadMessages() },
-            "GỬI TIN NHẮN" to { sendMessage() }
+        rooms.addView(roomId); rooms.addView(space(12))
+        actionRow(rooms,
+            "TẠO PHÒNG NHÓM" to { createRoom() },
+            "MỞ PHÒNG" to { activateRoom(roomId.text.toString().trim()) }
         )
 
-        val resultCard = card(page, "LIVE OUTPUT", "Phản hồi từ relay sẽ xuất hiện tại đây")
-        output = TextView(this).apply {
-            text = "Sẵn sàng. Nhập thông tin relay để bắt đầu."
-            textSize = 13f
-            setTextColor(muted)
-            setLineSpacing(dp(4).toFloat(), 1f)
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = rounded(bg, 12)
-        }
-        resultCard.addView(output)
-        page.addView(space(16))
-        page.addView(label("AGENTHUB MOBILE  •  LOCAL-FIRST  •  v0.1.0", muted, 10f).apply {
-            gravity = Gravity.CENTER
-            letterSpacing = 0.08f
-            setPadding(0, dp(8), 0, dp(8))
+        val chat = card(page, "04  /  LIVE CHAT", "Tin nhắn tự cập nhật mỗi 2,5 giây khi đang mở phòng")
+        chatFeed = outputView("Chưa có tin nhắn. Tạo phòng nhóm rồi mở phòng.")
+        chat.addView(chatFeed); chat.addView(space(12))
+        message = field("Gửi chỉ thị hoặc tin nhắn cho cả phòng...", "")
+        chat.addView(message); chat.addView(space(10))
+        actionButton(chat, "GỬI VÀO PHÒNG", true) { sendMessage() }
+
+        val tasks = card(page, "05  /  NHIỆM VỤ & THÀNH QUẢ", "Giao yêu cầu đọc workspace và xem kết quả trả về")
+        targetAgent = field("Agent ID nhận nhiệm vụ", "arena")
+        operation = field("Operation: workspace.list hoặc workspace.read", "workspace.list")
+        taskPath = field("Đường dẫn tương đối trong workspace", ".")
+        tasks.addView(targetAgent); tasks.addView(space(8)); tasks.addView(operation); tasks.addView(space(8)); tasks.addView(taskPath); tasks.addView(space(12))
+        actionRow(tasks,
+            "GIAO NHIỆM VỤ" to { submitTask() },
+            "LÀM MỚI KẾT QUẢ" to { refreshJobs() }
+        )
+        jobsFeed = outputView("Chưa có kết quả nhiệm vụ.")
+        tasks.addView(space(10)); tasks.addView(jobsFeed)
+
+        val diagnostics = card(page, "06  /  TRẠNG THÁI", "Thông tin phản hồi từ relay")
+        output = outputView("Sẵn sàng. Kết nối relay để bắt đầu.")
+        diagnostics.addView(output)
+        page.addView(label("AGENTHUB MOBILE  •  LIVE ROOM CONSOLE  •  v1.2", muted, 10f).apply {
+            gravity = Gravity.CENTER; letterSpacing = 0.08f; setPadding(0, dp(8), 0, dp(8))
         })
     }
 
     private fun card(parent: LinearLayout, heading: String, subtitle: String): LinearLayout {
-        val wrap = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(panel, 18)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        val h = label(heading, accent, 11f).apply {
-            typeface = Typeface.DEFAULT_BOLD
-            letterSpacing = 0.12f
-        }
-        wrap.addView(h)
-        wrap.addView(space(7))
-        wrap.addView(label(subtitle, muted, 12f))
-        wrap.addView(space(15))
-        parent.addView(wrap, LinearLayout.LayoutParams(-1, -2).apply {
-            bottomMargin = dp(14)
-        })
+        val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = rounded(panel, 18); setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        wrap.addView(label(heading, accent, 11f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.12f })
+        wrap.addView(space(7)); wrap.addView(label(subtitle, muted, 12f)); wrap.addView(space(15))
+        parent.addView(wrap, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         return wrap
     }
 
-    private fun field(hintText: String, value: String): EditText {
-        return EditText(this).apply {
-            hint = hintText
-            setText(value)
-            textSize = 14f
-            setTextColor(white)
-            setHintTextColor(Color.rgb(105, 120, 145))
-            setSingleLine(true)
-            setPadding(dp(14), dp(13), dp(14), dp(13))
-            background = rounded(panel2, 12, Color.rgb(48, 64, 91))
-        }
+    private fun field(hintText: String, value: String): EditText = EditText(this).apply {
+        hint = hintText; setText(value); textSize = 13f; setTextColor(white); setHintTextColor(Color.rgb(105, 120, 145))
+        setSingleLine(true); setPadding(dp(13), dp(12), dp(13), dp(12)); background = rounded(panel2, 12, Color.rgb(48, 64, 91))
+    }
+
+    private fun outputView(initial: String): TextView = TextView(this).apply {
+        text = initial; textSize = 12f; setTextColor(muted); setLineSpacing(dp(4).toFloat(), 1f)
+        setPadding(dp(13), dp(13), dp(13), dp(13)); background = rounded(bg, 12)
     }
 
     private fun actionButton(parent: LinearLayout, title: String, primary: Boolean, action: () -> Unit) {
         val button = TextView(this).apply {
-            text = title
-            textSize = 11f
-            letterSpacing = 0.07f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            setTextColor(if (primary) bg else white)
-            background = rounded(if (primary) accent else panel2, 12, if (primary) accent else Color.rgb(48, 64, 91))
-            setPadding(dp(14), dp(15), dp(14), dp(15))
-            isClickable = true
-            isFocusable = true
-            setOnClickListener { action() }
+            text = title; textSize = 11f; letterSpacing = 0.06f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(if (primary) bg else white); background = rounded(if (primary) accent else panel2, 12, if (primary) accent else Color.rgb(48, 64, 91))
+            setPadding(dp(12), dp(15), dp(12), dp(15)); isClickable = true; isFocusable = true; setOnClickListener { action() }
         }
         parent.addView(button, LinearLayout.LayoutParams(-1, -2))
     }
 
     private fun actionRow(parent: LinearLayout, first: Pair<String, () -> Unit>, second: Pair<String, () -> Unit>) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun make(pair: Pair<String, () -> Unit>, primary: Boolean): TextView =
-            TextView(this).apply {
-                text = pair.first
-                textSize = 10f
-                letterSpacing = 0.03f
-                typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER
-                setTextColor(if (primary) bg else white)
-                background = rounded(if (primary) accent else panel2, 11, if (primary) accent else Color.rgb(48, 64, 91))
-                setPadding(dp(8), dp(15), dp(8), dp(15))
-                isClickable = true
-                isFocusable = true
-                setOnClickListener { pair.second() }
-            }
+        fun make(pair: Pair<String, () -> Unit>, primary: Boolean) = TextView(this).apply {
+            text = pair.first; textSize = 10f; letterSpacing = 0.02f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setTextColor(if (primary) bg else white); background = rounded(if (primary) accent else panel2, 11, if (primary) accent else Color.rgb(48, 64, 91))
+            setPadding(dp(7), dp(15), dp(7), dp(15)); isClickable = true; isFocusable = true; setOnClickListener { pair.second() }
+        }
         row.addView(make(first, false), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) })
         row.addView(make(second, true), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(6) })
         parent.addView(row)
     }
 
-    private fun label(text: String, color: Int, size: Float): TextView =
-        TextView(this).apply {
-            this.text = text
-            textSize = size
-            setTextColor(color)
-        }
-
-    private fun space(height: Int): View = View(this).apply {
-        layoutParams = LinearLayout.LayoutParams(1, dp(height))
+    private fun label(text: String, color: Int, size: Float): TextView = TextView(this).apply { this.text = text; textSize = size; setTextColor(color) }
+    private fun space(height: Int): View = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
+    private fun rounded(color: Int, radius: Int, stroke: Int? = null): GradientDrawable = GradientDrawable().apply {
+        setColor(color); cornerRadius = dp(radius).toFloat(); if (stroke != null) setStroke(dp(1), stroke)
     }
-
-    private fun rounded(color: Int, radius: Int, stroke: Int? = null): GradientDrawable =
-        GradientDrawable().apply {
-            setColor(color)
-            cornerRadius = dp(radius).toFloat()
-            if (stroke != null) setStroke(dp(1), stroke)
-        }
-
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
-
     private fun base(): String = baseUrl.text.toString().trim().trimEnd('/')
     private fun authToken(): String = token.text.toString().trim()
 
     private fun connect() {
-        val url = base()
-        val secret = authToken()
-        if (url.isBlank() || secret.length < 24) {
-            show("Cần URL relay và token tối thiểu 24 ký tự.", false)
-            return
-        }
+        val url = base(); val secret = authToken()
+        if (url.isBlank() || secret.length < 24) return show("Cần URL relay và token tối thiểu 24 ký tự.", false)
         prefs.edit().putString("url", url).apply()
         runRequest {
-            val body = JSONObject()
-                .put("id", agentId)
-                .put("name", "AgentHub Mobile")
-                .put("kind", "mobile-controller")
-                .put("capabilities", org.json.JSONArray().put("chat"))
-            val result = api("POST", "/v1/agents/register", body)
+            val result = api("POST", "/v1/agents/register", JSONObject()
+                .put("id", agentId).put("name", "AgentHub Mobile").put("kind", "mobile-controller")
+                .put("capabilities", JSONArray().put("chat")))
             runOnUiThread {
-                registered = true
-                statusPill.text = "●  ĐÃ ĐĂNG KÝ"
-                statusPill.setTextColor(accent)
-                heartbeatHandler.removeCallbacks(heartbeatRunnable)
-                heartbeatHandler.postDelayed(heartbeatRunnable, 15000)
+                registered = true; statusPill.text = "●  ĐÃ KẾT NỐI"; statusPill.setTextColor(accent)
+                handler.removeCallbacks(heartbeatRunnable); handler.post(heartbeatRunnable)
+                handler.removeCallbacks(liveRunnable); handler.post(liveRunnable)
             }
             result
         }
     }
 
-    private fun pair() {
-        val peer = peerId.text.toString().trim()
-        if (peer.isBlank()) return show("Nhập Agent ID của agent còn lại.", false)
+    private fun refreshAgents() = runRequest {
+        val result = JSONObject(api("GET", "/v1/agents", null))
+        val list = result.optJSONArray("agents") ?: JSONArray()
+        val lines = ArrayList<String>()
+        for (i in 0 until list.length()) {
+            val a = list.optJSONObject(i) ?: continue
+            val online = a.optBoolean("online")
+            val caps = a.optJSONArray("capabilities") ?: JSONArray()
+            val capText = (0 until caps.length()).joinToString(", ") { caps.optString(it) }
+            lines.add((if (online) "● ONLINE  " else "○ OFFLINE  ") + a.optString("name") + "  [" + a.optString("id") + "]\n   " + a.optString("kind") + " · " + capText)
+        }
+        runOnUiThread { agentsOutput.text = if (lines.isEmpty()) "Chưa có agent nào đăng ký." else lines.joinToString("\n\n") }
+        result.toString(2)
+    }
+
+    private fun createRoom() {
+        val ids = agentIds.text.toString().split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return show("Nhập ít nhất một Agent ID đang online.", false)
         runRequest {
-            val result = api("POST", "/v1/rooms/pair", JSONObject().put("agentId", peer))
-            val room = JSONObject(result).optJSONObject("room")
-            if (room != null) {
-                val newRoomId = room.optString("id")
-                runOnUiThread { roomId.setText(newRoomId) }
-            }
-            result
+            val result = JSONObject(api("POST", "/v1/rooms/create", JSONObject().put("agentIds", JSONArray(ids))))
+            val room = result.optJSONObject("room") ?: JSONObject()
+            val id = room.optString("id")
+            runOnUiThread { roomId.setText(id); activateRoom(id) }
+            result.toString(2)
         }
     }
 
-    private fun loadMessages() {
-        val id = roomId.text.toString().trim()
-        if (id.isBlank()) return show("Nhập Room ID trước.", false)
-        request("GET", "/v1/messages?roomId=" + java.net.URLEncoder.encode(id, "UTF-8") + "&after=0", null)
+    private fun activateRoom(id: String) {
+        if (id.isBlank()) return show("Nhập hoặc tạo Room ID trước.", false)
+        activeRoom = id; seenMessages.clear(); chatFeed.text = "Đang mở phòng $id ..."
+        refreshRoom()
+        show("Đã chọn phòng $id. Live chat đang bật.", true)
+    }
+
+    private fun refreshRoom() {
+        val id = activeRoom
+        if (id.isBlank()) return
+        executor.execute {
+            try {
+                val data = JSONObject(api("GET", "/v1/messages?roomId=" + URLEncoder.encode(id, "UTF-8") + "&after=0", null))
+                val messages = data.optJSONArray("messages") ?: JSONArray()
+                val newLines = ArrayList<String>()
+                for (i in 0 until messages.length()) {
+                    val m = messages.optJSONObject(i) ?: continue
+                    val mid = m.optString("id")
+                    if (!seenMessages.add(mid)) continue
+                    val stamp = m.optLong("createdAt")
+                    val who = m.optString("from", "unknown")
+                    newLines.add("[$who]  " + renderMessage(m.optString("content")) + "\n")
+                }
+                if (newLines.isNotEmpty()) runOnUiThread {
+                    if (activeRoom == id) chatFeed.text = (if (chatFeed.text.toString().startsWith("Đang mở")) "" else chatFeed.text.toString() + "\n") + newLines.joinToString("\n")
+                }
+                refreshJobsInBackground(id)
+            } catch (e: Exception) {
+                runOnUiThread { if (activeRoom == id) chatFeed.text = "Không tải được phòng: " + (e.message ?: "lỗi") }
+            }
+        }
+    }
+
+    private fun renderMessage(raw: String): String {
+        return try {
+            val p = JSONObject(raw)
+            when (p.optString("type")) {
+                "meeting.proposal" -> "📣 ĐỀ XUẤT CUỘC HỌP\n" + p.optString("goal")
+                "meeting.response" -> {
+                    val a = p.optJSONObject("agent")
+                    val analysis = p.optString("analysis", p.optString("modelStatus", "Đã phản hồi"))
+                    "🤖 " + (a?.optString("name") ?: "Agent") + " · " + p.optString("status") +
+                        (if (p.has("model")) " · model " + p.optString("model") else "") + "\n" + analysis
+                }
+                else -> p.toString(2)
+            }
+        } catch (_: Exception) { raw }
     }
 
     private fun sendMessage() {
-        val id = roomId.text.toString().trim()
-        val text = message.text.toString()
-        if (id.isBlank() || text.isBlank()) return show("Cần Room ID và nội dung tin nhắn.", false)
-        request("POST", "/v1/messages", JSONObject().put("roomId", id).put("content", text))
-        message.setText("")
+        val id = activeRoom.ifBlank { roomId.text.toString().trim() }
+        val text = message.text.toString().trim()
+        if (id.isBlank() || text.isBlank()) return show("Cần mở phòng và nhập nội dung tin nhắn.", false)
+        runRequest {
+            val result = api("POST", "/v1/messages", JSONObject().put("roomId", id).put("content", text))
+            runOnUiThread { message.setText("") }
+            result
+        }
     }
 
-    private fun request(method: String, path: String, body: JSONObject?) {
-        runRequest { api(method, path, body) }
+    private fun submitTask() {
+        val room = activeRoom.ifBlank { roomId.text.toString().trim() }
+        val target = targetAgent.text.toString().trim()
+        val op = operation.text.toString().trim()
+        val rel = taskPath.text.toString().trim().ifBlank { "." }
+        if (room.isBlank() || target.isBlank()) return show("Mở phòng và nhập Agent ID nhận nhiệm vụ.", false)
+        if (op != "workspace.list" && op != "workspace.read") return show("Hiện chỉ cho phép workspace.list hoặc workspace.read.", false)
+        runRequest {
+            val args = JSONObject().put("path", rel)
+            val result = api("POST", "/v1/jobs", JSONObject()
+                .put("roomId", room).put("targetAgentId", target).put("operation", op).put("args", args))
+            result
+        }
+    }
+
+    private fun refreshJobs() {
+        val room = activeRoom.ifBlank { roomId.text.toString().trim() }
+        if (room.isBlank()) return show("Mở phòng trước để xem nhiệm vụ.", false)
+        runRequest {
+            val result = JSONObject(api("GET", "/v1/jobs?roomId=" + URLEncoder.encode(room, "UTF-8"), null))
+            runOnUiThread { jobsFeed.text = formatJobs(result.optJSONArray("jobs") ?: JSONArray()) }
+            result.toString(2)
+        }
+    }
+
+    private fun refreshJobsInBackground(room: String) {
+        try {
+            val result = JSONObject(api("GET", "/v1/jobs?roomId=" + URLEncoder.encode(room, "UTF-8"), null))
+            val formatted = formatJobs(result.optJSONArray("jobs") ?: JSONArray())
+            runOnUiThread { if (activeRoom == room) jobsFeed.text = formatted }
+        } catch (_: Exception) { }
+    }
+
+    private fun formatJobs(jobs: JSONArray): String {
+        if (jobs.length() == 0) return "Chưa có nhiệm vụ nào trong phòng."
+        val lines = ArrayList<String>()
+        for (i in 0 until jobs.length()) {
+            val j = jobs.optJSONObject(i) ?: continue
+            lines.add("• " + j.optString("operation") + " → " + j.optString("target") + "\n  Trạng thái: " + j.optString("status"))
+            if (j.has("result") && !j.isNull("result")) lines.add("  KẾT QUẢ:\n" + j.opt("result").toString().take(5000))
+            if (j.has("error") && !j.isNull("error")) lines.add("  LỖI: " + j.optString("error"))
+        }
+        return lines.joinToString("\n\n")
     }
 
     private fun runRequest(work: () -> String) {
         show("Đang xử lý yêu cầu…", true)
-        activeBase = base()
-        activeToken = authToken()
+        activeBase = base(); activeToken = authToken()
         executor.execute {
-            try {
-                val result = work()
-                runOnUiThread { show(result, true) }
-            } catch (e: Exception) {
-                runOnUiThread { show("Lỗi: " + (e.message ?: "Không xác định"), false) }
-            }
+            try { val result = work(); runOnUiThread { show(result, true) } }
+            catch (e: Exception) { runOnUiThread { show("Lỗi: " + (e.message ?: "Không xác định"), false) } }
         }
     }
 
     private fun api(method: String, path: String, body: JSONObject?): String {
         val connection = (URL(activeBase + path).openConnection() as HttpURLConnection)
-        connection.requestMethod = method
-        connection.connectTimeout = 8000
-        connection.readTimeout = 12000
+        connection.requestMethod = method; connection.connectTimeout = 8000; connection.readTimeout = 12000
         connection.setRequestProperty("Authorization", "Bearer " + activeToken)
-        connection.setRequestProperty("X-Agent-Id", agentId)
-        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("X-Agent-Id", agentId); connection.setRequestProperty("Accept", "application/json")
         if (body != null) {
-            connection.doOutput = true
-            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.doOutput = true; connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
         }
         val code = connection.responseCode
@@ -360,19 +374,15 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
-        heartbeatHandler.removeCallbacks(heartbeatRunnable)
+        handler.removeCallbacks(heartbeatRunnable); handler.removeCallbacks(liveRunnable)
         super.onPause()
     }
-
     override fun onResume() {
         super.onResume()
-        if (registered) heartbeatHandler.post(heartbeatRunnable)
+        if (registered) { handler.post(heartbeatRunnable); handler.post(liveRunnable) }
     }
-
     override fun onDestroy() {
-        registered = false
-        heartbeatHandler.removeCallbacks(heartbeatRunnable)
-        executor.shutdownNow()
-        super.onDestroy()
+        registered = false; handler.removeCallbacks(heartbeatRunnable); handler.removeCallbacks(liveRunnable)
+        executor.shutdownNow(); super.onDestroy()
     }
 }
