@@ -32,9 +32,23 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Validate source
+        working-directory: source
+        run: |
+          node --check cloudflare/worker.js
+          python3 -m py_compile cloudflare/arena_bridge.py
+
       - name: Deploy Worker
         working-directory: source
         run: npx --yes wrangler@4 deploy --config wrangler.jsonc
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Smoke test deployed Worker
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-delay 2 \
+            https://green-rain-690a.123phanthichi.workers.dev/health \
+            | tee health.json
+          grep -q '"ok":true' health.json
+          grep -q '"service":"agenthub-cloudflare-relay"' health.json
