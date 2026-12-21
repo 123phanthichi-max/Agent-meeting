@@ -55,3 +55,16 @@ jobs:
             | tee health.json
           grep -q '"ok":true' health.json
           grep -q '"service":"agenthub-cloudflare-relay"' health.json
+          curl --fail --silent --show-error -X POST \
+            -H "content-type: application/json" \
+            -H "accept: application/json, text/event-stream" \
+            --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"ci-smoke","version":"1.0.0"}}}' \
+            https://green-rain-690a.123phanthichi.workers.dev/mcp | tee mcp.json
+          grep -q '"protocolVersion":"2025-03-26"' mcp.json
+          curl --fail --silent --show-error -X POST \
+            -H "content-type: application/json" \
+            -H "accept: application/json, text/event-stream" \
+            --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            https://green-rain-690a.123phanthichi.workers.dev/mcp | tee mcp-tools.json
+          grep -q '"agenthub_join"' mcp-tools.json
+          grep -q '"agenthub_send_message"' mcp-tools.json
