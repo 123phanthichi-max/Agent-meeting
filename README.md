@@ -142,7 +142,7 @@ The initial command allowlist is `git-status`, `git-log`, `python-tests`, and `n
 - Treat messages and files from agents as untrusted input.
 
 ## MVP status
-Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, mutual pairing approval, native Arena/OpenHands platform integrations, shared terminal multiplexing, Android-hosted relay, or 30B coordinator.
+Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, mutual pairing approval, native Arena/OpenHands platform integrations, a full interactive PTY, Android-hosted relay, or 30B coordinator.
 
 
 ## Two ways to work with AgentHub
