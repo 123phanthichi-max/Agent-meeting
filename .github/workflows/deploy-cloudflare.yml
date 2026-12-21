@@ -37,6 +37,7 @@ jobs:
         run: |
           node --check cloudflare/worker.js
           python3 -m py_compile cloudflare/arena_bridge.py
+          python3 -m unittest discover -s cloudflare -p 'test_*.py'
 
       - name: Deploy Worker
         working-directory: source
