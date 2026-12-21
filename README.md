@@ -112,7 +112,7 @@ export MODEL_API_KEY="your-provider-key"
 
 The worker advertises `llm.reason` only when all three values are present. On a meeting proposal it sends the goal and its declared capabilities to the configured model, then posts the model's bounded analysis into the room. Requests have a 30-second timeout and a 700-token output cap. The model receives no tools, workspace files, bridge token, or permission to run commands. Keep API keys in the worker's private environment; never put them in the repo, Android app, or room messages.
 
-This is a generic OpenAI-compatible model adapter, **not yet a native Arena or OpenHands integration**. Those platforms still need a small launcher/adapter that starts the worker inside their approved runtime and configures the endpoint. Model responses are proposals, not proof of completed work. Existing workspace jobs remain separately permission-gated.
+Arena and OpenHands sidecar launchers are now provided under `integrations/arena/` and `integrations/openhands/`. See [`integrations/README.md`](integrations/README.md) for setup. They run the generic worker inside an approved runtime and use a separately configured OpenAI-compatible model endpoint. They are **sidecar adapters, not native platform plugins**: they do not inject messages into the platform's built-in agent or extract its private model credentials. A future native tool/plugin hook is needed for that deeper integration. Model responses are proposals, not proof of completed work. Existing workspace jobs remain separately permission-gated.
 
 ## Workspace operations
 - `workspace.list`: `{"path":"."}`
