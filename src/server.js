@@ -25,11 +25,11 @@ function clean(v){return String(v||"").trim().replace(/[^a-zA-Z0-9._-]/g,"-").sl
 function online(a){return !!a&&Date.now()-a.lastSeen<TTL}
 function roomFor(id,rid){const r=state.rooms[rid];return r&&r.members.includes(id)?r:null}
 function hashSecret(value){return createHash("sha256").update(String(value)).digest("hex")}
-function makeJoinCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const bytes=randomBytes(12);let out="AH-";for(let i=0;i<10;i++){out+=alphabet[bytes[i]%alphabet.length];if(i===4)out+="-"}return out}
+function makeJoinCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const bytes=randomBytes(16);let out="AH-";for(let i=0;i<16;i++){out+=alphabet[bytes[i]%alphabet.length];if(i===7)out+="-"}return out}
 function makeCredential(){return "ahm_"+randomBytes(32).toString("base64url")}
 function findMemberCredential(token){const digest=hashSecret(token);for(const server of Object.values(state.privateServers)){for(const member of Object.values(server.members||{})){if(!member.revokedAt&&equal(member.credentialHash,digest))return {server,member}}}return null}
 async function runSharedTerminal(args){const key=args.serverId||"classic";const root=args.root||SERVER_WORKSPACE;const previous=terminalQueues.get(key)||Promise.resolve();const task=previous.then(()=>runTerminalCommand({root,command:args.command,cwd:args.cwd||"."}));terminalQueues.set(key,task.then(()=>undefined,()=>undefined));return task}
-async function recordTerminalEvent(room,id,agent,result,command,cwd,error){const event={type:"terminal.event",agent:{id,name:agent.name,kind:agent.kind},command:String(command||"").slice(0,2000),cwd:String(cwd||"."),ok:!error&&result.exitCode===0&&!result.timedOut,exitCode:result?.exitCode??null,timedOut:!!result?.timedOut,output:String(result?.output||"").slice(0,7000)};if(error)event.error=String(error.message||error).slice(0,500);state.messages.push({id:randomUUID(),roomId:room.id,from:effectiveId,content:JSON.stringify(event),createdAt:Date.now()});if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return event}
+async function recordTerminalEvent(room,id,agent,result,command,cwd,error){const event={type:"terminal.event",agent:{id,name:agent.name,kind:agent.kind},command:String(command||"").slice(0,2000),cwd:String(cwd||"."),ok:!error&&result.exitCode===0&&!result.timedOut,exitCode:result?.exitCode??null,timedOut:!!result?.timedOut,output:String(result?.output||"").slice(0,7000)};if(error)event.error=String(error.message||error).slice(0,500);state.messages.push({id:randomUUID(),roomId:room.id,from:id,content:JSON.stringify(event),createdAt:Date.now()});if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return event}
 const server=http.createServer(async(req,res)=>{try{
  if(req.method==="GET"&&req.url==="/health")return send(res,200,{ok:true,service:"agent-meeting-bridge",version:"0.1.0"});
  const h=req.headers.authorization||"", bearer=h.startsWith("Bearer ")?h.slice(7):"";
@@ -40,7 +40,7 @@ const server=http.createServer(async(req,res)=>{try{
  const id=clean(req.headers["x-agent-id"]);
  if(req.method==="POST"&&route==="/v1/private-servers/join"){
   const code=String(input.joinCode||"").trim().toUpperCase();
-  if(!/^AH-[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/.test(code))return send(res,401,{error:"invalid_join_code"});
+  if(!/^AH-[A-HJ-NP-Z2-9]{8}-[A-HJ-NP-Z2-9]{8}$/.test(code))return send(res,401,{error:"invalid_join_code"});
   const digest=hashSecret(code),server=Object.values(state.privateServers).find(x=>x.status==="open"&&equal(x.joinCodeHash,digest));
   if(!server)return send(res,401,{error:"invalid_or_revoked_join_code"});
   const name=clean(input.name||"Agent"),kind=clean(input.kind||"generic");
@@ -110,19 +110,19 @@ const server=http.createServer(async(req,res)=>{try{
   const room=roomFor(effectiveId,input.roomId);if(!room)return send(res,403,{error:"room_access_denied"});
   const command=String(input.command||"");
   let result,event;
-  try{const privateServer=room.privateServerId?state.privateServers[room.privateServerId]:null;result=await runSharedTerminal({serverId:privateServer?.id||"classic",root:privateServer?.workspacePath||SERVER_WORKSPACE,command,cwd:input.cwd||"."});event=await recordTerminalEvent(room,id,state.agents[effectiveId],result,command,input.cwd||".",null);return send(res,200,{result,event})}
+  try{const privateServer=room.privateServerId?state.privateServers[room.privateServerId]:null;result=await runSharedTerminal({serverId:privateServer?.id||"classic",root:privateServer?.workspacePath||SERVER_WORKSPACE,command,cwd:input.cwd||"."});event=await recordTerminalEvent(room,effectiveId,state.agents[effectiveId],result,command,input.cwd||".",null);return send(res,200,{result,event})}
   catch(error){event=await recordTerminalEvent(room,effectiveId,state.agents[effectiveId],{},command,input.cwd||".",error);return send(res,400,{error:String(error.message||error).slice(0,500),event})}
  }
  if(req.method==="POST"&&route==="/v1/messages"){
   const room=roomFor(effectiveId,input.roomId),content=String(input.content||"").slice(0,12000);if(!room||!content.trim())return send(res,400,{error:"valid_room_and_content_required"});
-  const message={id:randomUUID(),roomId:room.id,from:id,content,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return send(res,201,{message});
+  const message={id:randomUUID(),roomId:room.id,from:effectiveId,content,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return send(res,201,{message});
  }
  if(req.method==="GET"&&route==="/v1/messages"){
   const room=roomFor(effectiveId,u.searchParams.get("roomId"));if(!room)return send(res,403,{error:"room_access_denied"});
   const after=Number(u.searchParams.get("after")||0);return send(res,200,{messages:state.messages.filter(m=>m.roomId===room.id&&m.createdAt>after).slice(-200)});
  }
  if(req.method==="POST"&&route==="/v1/jobs"){
-  const room=roomFor(id,input.roomId),target=clean(input.targetAgentId),ops=["workspace.list","workspace.read","workspace.write","workspace.run"];
+  const room=roomFor(effectiveId,input.roomId),target=clean(input.targetAgentId),ops=["workspace.list","workspace.read","workspace.write","workspace.run"];
   if(!room||!room.members.includes(target)||target===effectiveId)return send(res,403,{error:"job_target_must_be_room_member"});
   if(!ops.includes(input.operation))return send(res,400,{error:"unsupported_operation"});
   const job={id:randomUUID(),roomId:room.id,from:effectiveId,target,operation:input.operation,args:input.args||{},status:"queued",createdAt:Date.now()};state.jobs[job.id]=job;await persist();return send(res,201,{job});
@@ -134,7 +134,7 @@ const server=http.createServer(async(req,res)=>{try{
  const match=route.match(/^\/v1\/jobs\/([a-f0-9-]+)\/result$/);
  if(req.method==="POST"&&match){const job=state.jobs[match[1]];if(!job||job.target!==effectiveId||job.status!=="running")return send(res,404,{error:"job_not_found_or_not_owned"});
   job.status=input.ok?"complete":"failed";job.result=input.result??null;job.error=input.error?String(input.error).slice(0,2000):null;job.finishedAt=Date.now();await persist();return send(res,200,{job})}
- if(req.method==="GET"&&route==="/v1/jobs"){const room=roomFor(id,u.searchParams.get("roomId"));if(!room)return send(res,403,{error:"room_access_denied"});return send(res,200,{jobs:Object.values(state.jobs).filter(j=>j.roomId===room.id&&(j.from===effectiveId||j.target===effectiveId)).slice(-100)})}
+ if(req.method==="GET"&&route==="/v1/jobs"){const room=roomFor(effectiveId,u.searchParams.get("roomId"));if(!room)return send(res,403,{error:"room_access_denied"});return send(res,200,{jobs:Object.values(state.jobs).filter(j=>j.roomId===room.id&&(j.from===effectiveId||j.target===effectiveId)).slice(-100)})}
  return send(res,404,{error:"not_found"});
  }catch(e){return send(res,e.message==="BODY_TOO_LARGE"?413:400,{error:e.message==="BODY_TOO_LARGE"?"body_too_large":"bad_request",detail:String(e.message).slice(0,300)})}});
 server.listen(PORT,HOST,()=>console.log("Agent Meeting Bridge listening on "+HOST+":"+PORT));
