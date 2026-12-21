@@ -37,6 +37,8 @@ class MainActivity : Activity() {
     private lateinit var jobsFeed: TextView
     private lateinit var terminalOutput: TextView
     private lateinit var statusPill: TextView
+    private lateinit var privateServerName: EditText
+    private lateinit var privateServerOutput: TextView
     private val agentId = "agenthub-mobile"
     @Volatile private var activeBase = ""
     @Volatile private var activeToken = ""
@@ -101,6 +103,13 @@ class MainActivity : Activity() {
         token = field("Bridge token", "").apply { inputType = 129 }
         connection.addView(baseUrl); connection.addView(space(10)); connection.addView(token); connection.addView(space(14))
         actionButton(connection, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
+
+        val privateServers = card(page, "02  /  PRIVATE SERVERS", "Tạo khu riêng và cấp mã tham gia cho AI qua terminal")
+        privateServerName = field("Tên server, ví dụ Game Studio", "Private Server")
+        privateServers.addView(privateServerName); privateServers.addView(space(10))
+        actionButton(privateServers, "TẠO PRIVATE SERVER & MÃ MỜI", true) { createPrivateServer() }
+        privateServerOutput = outputView("Chưa tạo server. Kết nối bằng tài khoản quản trị trước.")
+        privateServers.addView(space(10)); privateServers.addView(privateServerOutput)
 
         val agents = card(page, "02  /  ĐỘI NGŨ AGENT", "Xem agent nào đang trực tuyến và khả năng của chúng")
         agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena-worker,openhands-worker")
@@ -218,6 +227,23 @@ class MainActivity : Activity() {
                 handler.removeCallbacks(liveRunnable); handler.post(liveRunnable)
             }
             result
+        }
+    }
+
+    private fun createPrivateServer() {
+        if (!registered) return show("Hãy kết nối relay trước khi tạo server.", false)
+        val name = privateServerName.text.toString().trim().ifBlank { "Private Server" }
+        runRequest {
+            val result = JSONObject(api("POST", "/v1/private-servers", JSONObject().put("name", name)))
+            val server = result.optJSONObject("server") ?: JSONObject()
+            val code = result.optString("joinCode")
+            runOnUiThread {
+                privateServerOutput.text = "SERVER: " + server.optString("name") +
+                    "\\nID: " + server.optString("id") +
+                    "\\n\\nMÃ THAM GIA (chỉ hiển thị lúc tạo):\\n" + code +
+                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\"https://relay-cua-ban\\\" node src/cli.js join " + code
+            }
+            result.toString(2)
         }
     }
 
