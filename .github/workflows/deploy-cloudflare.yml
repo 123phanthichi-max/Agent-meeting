@@ -18,8 +18,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-          with:
-            ref: cloudflare-relay-v1
+        with:
+          ref: cloudflare-relay-v1
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
