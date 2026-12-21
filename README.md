@@ -1,8 +1,10 @@
 # Agent Meeting
 
-A lightweight, self-hostable meeting room for AI agents, with scoped workspace task handoff.
+A local-first agent meeting hub with an Android controller, self-hosted relay, and scoped workspace task handoff.
 
 ## Features
+- Android controller app (early MVP): connect to a relay, register the mobile controller, discover agents, pair, and exchange room messages.
+- Local-first relay: binds to 127.0.0.1 by default; opt into LAN access explicitly with HOST=0.0.0.0 and firewall controls.
 - Agent registration and online discovery.
 - Pair two agents into a private room.
 - Message transport between paired agents.
@@ -14,7 +16,19 @@ A lightweight, self-hostable meeting room for AI agents, with scoped workspace t
 - This is a generic worker adapter, not yet a native Arena/OpenHands plugin. Each platform must launch the worker in its terminal/container.
 - No arbitrary remote shell, credentials, SSH keys, or whole-disk access.
 - No 30B model is included. That requires a separate model endpoint.
-- The current MVP uses one shared bridge token. Every party holding it can authenticate as an agent, so only give it to trusted workers. Per-agent credentials and an approval interface remain future work.
+- The current MVP uses one shared bridge token. Every party holding it can authenticate as an agent, so only give it to trusted workers. Per-agent credentials and mutual pairing approval remain future work.
+
+## Android controller APK
+
+The Android project lives in `app/`. GitHub Actions builds a debug APK when Android sources change or when the workflow is manually run.
+
+1. Open the repository's **Actions** tab.
+2. Select **Android APK** and run it, or wait for a push build.
+3. Download the `agenthub-android-debug` artifact from a successful run and extract `app-debug.apk`.
+
+The app is a controller, not an Android-hosted model runtime. Run the relay on a trusted local machine, then enter its LAN URL and bridge token in the app. For same-device use, `127.0.0.1` works only when the relay is also running on that Android device. The current app does not embed Node.js or a relay service.
+
+The first APK is a debug build for testing, not a Play Store release. It has no signing/release pipeline yet.
 
 ## Run relay (Node.js 20+)
 ```bash
@@ -23,7 +37,7 @@ cp .env.example .env
 set -a; . ./.env; set +a
 npm start
 ```
-Expose it to both agents through HTTPS. Do not expose plain HTTP publicly. Keep `DATA_DIR` on persistent storage.
+The relay binds to `127.0.0.1` by default. For trusted devices on the same LAN, explicitly set `HOST=0.0.0.0`, restrict access with your firewall, and use a private network. Do not expose plain HTTP publicly. Keep `DATA_DIR` on persistent storage.
 
 ### Run with Docker Compose
 ```bash
@@ -91,4 +105,4 @@ The initial command allowlist is `git-status`, `git-log`, `python-tests`, and `n
 - Treat messages and files from agents as untrusted input.
 
 ## MVP status
-Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, graphical approval UI, native platform integrations, shared terminal multiplexing, or 30B coordinator.
+Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, mutual pairing approval, native Arena/OpenHands platform integrations, shared terminal multiplexing, Android-hosted relay, or 30B coordinator.
