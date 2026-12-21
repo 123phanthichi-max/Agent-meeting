@@ -1,4 +1,5 @@
 import process from "node:process";
+import { randomUUID } from "node:crypto";
 
 const BASE=(process.env.BRIDGE_URL||"").replace(/\/$/,"");
 const TOKEN=process.env.BRIDGE_TOKEN||"";
@@ -31,13 +32,13 @@ async function main(){
  })});
  const {agents=[]}=await api("/v1/agents");
  const peers=agents
-  .filter(agent=>agent.id!==ID&&agent.online&&Array.isArray(agent.capabilities)&&agent.capabilities.includes("chat"))
+  .filter(agent=>agent.id!==ID&&agent.online&&agent.kind!=="mobile-controller"&&Array.isArray(agent.capabilities)&&agent.capabilities.includes("chat"))
   .sort((a,b)=>a.id.localeCompare(b.id))
   .slice(0,2);
  if(peers.length<1)throw Error("No online chat-capable agents found. Start at least one worker first.");
 
  const {room}=await api("/v1/rooms/create",{method:"POST",body:JSON.stringify({agentIds:peers.map(p=>p.id)})});
- const meetingId=crypto.randomUUID();
+ const meetingId=randomUUID();
  const proposal={
   type:"meeting.proposal",meetingId,goal:GOAL,
   coordinator:{id:ID,name:NAME},
