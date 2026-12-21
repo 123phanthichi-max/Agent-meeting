@@ -1,5 +1,4 @@
 import { analyzeMeeting, modelConfigured, runAgentTurn } from "./model-adapter.js";
-import { runTerminalCommand } from "./terminal.js";
 import os from "node:os";
 import path from "node:path";
 import {readFile,writeFile,readdir,stat,realpath} from "node:fs/promises";
@@ -11,7 +10,7 @@ const NAME=process.env.AGENT_NAME||os.hostname(),ID=(process.env.AGENT_ID||NAME.
 const KIND=process.env.AGENT_KIND||"generic",POLL=Math.max(1000,Number(process.env.POLL_MS||2500)),MAX=256*1024;
 const ALLOW_WRITE=process.env.ALLOW_WORKSPACE_WRITE==="true";
 const ALLOW_RUN=process.env.ALLOW_WORKSPACE_RUN==="true";
-const ALLOW_TERMINAL=process.env.ALLOW_WORKSPACE_TERMINAL==="true";
+const ALLOW_TERMINAL=process.env.ALLOW_REMOTE_TERMINAL==="true"||process.env.ALLOW_WORKSPACE_TERMINAL==="true";
 if(!URL||!TOKEN){console.error("Set BRIDGE_URL and BRIDGE_TOKEN");process.exit(1)}
 function inside(p){return p===ROOT||p.startsWith(ROOT+path.sep)}
 function relativePath(rel){if(typeof rel!=="string"||!rel||path.isAbsolute(rel))throw Error("Relative path required");const p=path.resolve(ROOT,rel);if(!inside(p))throw Error("Path escapes workspace root");return p}
@@ -60,17 +59,8 @@ async function main(){
     if(!goal.trim())continue;
     const requestedRole=isProposal?(Array.isArray(packet.requestedRoles)?packet.requestedRoles[0]:"contributor"):"chat participant";
     const executeTerminal=ALLOW_TERMINAL?async(args)=>{
-     let result,event;
-     try{
-      result=await runTerminalCommand({root:ROOT,command:args.command,cwd:args.cwd||"."});
-      event={type:"terminal.event",agent:{id:ID,name:NAME,kind:KIND},command:String(args.command||"").slice(0,2000),cwd:String(args.cwd||"."),ok:result.exitCode===0&&!result.timedOut,exitCode:result.exitCode,timedOut:!!result.timedOut,output:String(result.output||"").slice(0,7000)};
-     }catch(error){
-      event={type:"terminal.event",agent:{id:ID,name:NAME,kind:KIND},command:String(args.command||"").slice(0,2000),cwd:String(args.cwd||"."),ok:false,error:String(error.message||error).slice(0,500)};
-      await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(event)})});
-      throw error;
-     }
-     await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(event)})});
-     return result;
+     const data=await api("/v1/terminal/exec",{method:"POST",body:JSON.stringify({roomId:room.id,command:args.command,cwd:args.cwd||"."})});
+     return data.result;
     }:null;
     const modelResult=ALLOW_TERMINAL
       ? await runAgentTurn({goal,role:requestedRole,agentName:NAME,capabilities,executeTerminal})
