@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "green-rain-690a",
+  "main": "cloudflare/worker.js",
+  "compatibility_date": "2026-12-19",
+  "durable_objects": {
+    "bindings": [
+      { "name": "HUB", "class_name": "AgentHubState" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["AgentHubState"] }
+  ]
+}
