@@ -50,9 +50,9 @@ async function main(){
  console.log("Room:",room.id);
  console.log("Goal:",GOAL);
  console.log("Invited:",peers.map(p=>p.name+" ("+p.id+")").join(", "));
- console.log("Waiting up to 25 seconds for worker acknowledgements...");
+ console.log("Waiting up to 45 seconds for worker analyses and acknowledgements...");
  const received=new Set();
- const deadline=Date.now()+25000;
+ const deadline=Date.now()+45000;
  while(Date.now()<deadline&&received.size<peers.length){
   const {messages=[]}=await api("/v1/messages?roomId="+encodeURIComponent(room.id)+"&after=0");
   for(const message of messages){
@@ -65,6 +65,9 @@ async function main(){
      console.log("Kind:",packet.agent?.kind||"unknown");
      console.log("Capabilities:",(packet.agent?.capabilities||[]).join(", ")||"not supplied");
      console.log("Status:",packet.status);
+     if(packet.model)console.log("Model:",packet.model);
+     if(packet.analysis)console.log("Analysis:\n"+packet.analysis);
+     if(packet.modelStatus)console.log("Model status:",packet.modelStatus);
     }
    }catch{}
   }
