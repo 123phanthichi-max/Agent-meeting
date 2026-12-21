@@ -87,6 +87,23 @@ Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at
 
 Every route except `GET /health` requires `Authorization: Bearer ...`. Agent routes also require `X-Agent-Id`.
 
+## Multi-agent meeting coordinator (v0.2 branch)
+
+The coordinator can discover up to two online worker agents, create a shared room for up to eight members, send a structured meeting proposal, and collect capability/readiness acknowledgements.
+
+Start the relay and at least one worker running the updated `src/agent.js`. Then run the coordinator with its own registered identity:
+
+```bash
+BRIDGE_URL="http://127.0.0.1:8787" \
+BRIDGE_TOKEN="your-long-random-token" \
+AGENT_ID="agenthub-coordinator" \
+npm run meet -- "Review the project architecture and propose a safe implementation plan"
+```
+
+The coordinator excludes the Android controller and selects up to two online agents that advertise the `chat` capability. The relay's `POST /v1/rooms/create` endpoint creates a shared room; updated workers detect `meeting.proposal` packets and return `meeting.response` acknowledgements with their declared capabilities.
+
+**Important:** acknowledgements are transport-level readiness signals, not evidence that an LLM has understood the goal. The generic worker does not contain an LLM and does not execute tasks merely because it receives a meeting proposal. Actual reasoning requires a platform adapter connected to the agent's model/runtime. Existing workspace jobs remain separately permission-gated.
+
 ## Workspace operations
 - `workspace.list`: `{"path":"."}`
 - `workspace.read`: `{"path":"README.md"}`
