@@ -1,3 +1,4 @@
+import { analyzeMeeting, modelConfigured } from "./model-adapter.js";
 import os from "node:os";
 import path from "node:path";
 import {readFile,writeFile,readdir,stat,realpath} from "node:fs/promises";
@@ -30,6 +31,7 @@ async function main(){
  const processedMeetings=new Set();
 
  const capabilities=["chat","workspace.list","workspace.read"];
+ if(modelConfigured())capabilities.push("llm.reason");
  if(ALLOW_WRITE)capabilities.push("workspace.write");
  if(ALLOW_RUN)capabilities.push("workspace.run");
  await api("/v1/agents/register",{method:"POST",body:JSON.stringify({id:ID,name:NAME,kind:KIND,capabilities})});
@@ -48,7 +50,12 @@ async function main(){
     const marker="meeting.response:"+message.id;
     if(processedMeetings.has(marker))continue;
     processedMeetings.add(marker);
-    await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify({type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:"ready"})})});
+    const requestedRole=Array.isArray(packet.requestedRoles)?packet.requestedRoles[0]:"contributor";
+    const modelResult=await analyzeMeeting({goal:packet.goal,role:requestedRole,agentName:NAME,capabilities});
+    const reply={type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:modelResult.available?"analyzed":"ready_without_model"};
+    if(modelResult.available){reply.model=modelResult.model;reply.analysis=modelResult.analysis}
+    else reply.modelStatus=modelResult.reason;
+    await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(reply)})});
    }
   }
   const {job}=await api("/v1/jobs/next");
