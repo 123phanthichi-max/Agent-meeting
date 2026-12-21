@@ -2,12 +2,17 @@ import http from "node:http";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { runTerminalCommand } from "./terminal.js";
 
 const PORT=Number(process.env.PORT||8787), HOST=process.env.HOST||"127.0.0.1";
 const TOKEN=process.env.BRIDGE_TOKEN||"", DATA=path.resolve(process.env.DATA_DIR||"./data");
 const TTL=Number(process.env.HEARTBEAT_TTL_MS||45000), MAX=Number(process.env.MAX_BODY_BYTES||1048576);
+const SERVER_TERMINAL_ENABLED=process.env.SERVER_TERMINAL_ENABLED==="true";
+const SERVER_WORKSPACE=path.resolve(process.env.SERVER_WORKSPACE_ROOT||"./workspace");
+let terminalQueue=Promise.resolve();
 if(TOKEN.length<24){console.error("BRIDGE_TOKEN must be at least 24 characters");process.exit(1)}
 await mkdir(DATA,{recursive:true});
+if(SERVER_TERMINAL_ENABLED)await mkdir(SERVER_WORKSPACE,{recursive:true});
 const DB=path.join(DATA,"bridge-state.json");
 let state={agents:{},rooms:{},messages:[],jobs:{}};
 let queue=Promise.resolve();
@@ -19,6 +24,8 @@ async function readBody(req){let raw="";for await(const c of req){raw+=c;if(Buff
 function clean(v){return String(v||"").trim().replace(/[^a-zA-Z0-9._-]/g,"-").slice(0,48)}
 function online(a){return !!a&&Date.now()-a.lastSeen<TTL}
 function roomFor(id,rid){const r=state.rooms[rid];return r&&r.members.includes(id)?r:null}
+async function runSharedTerminal(args){const task=terminalQueue.then(()=>runTerminalCommand({root:SERVER_WORKSPACE,command:args.command,cwd:args.cwd||"."}));terminalQueue=task.then(()=>undefined,()=>undefined);return task}
+async function recordTerminalEvent(room,id,agent,result,command,cwd,error){const event={type:"terminal.event",agent:{id,name:agent.name,kind:agent.kind},command:String(command||"").slice(0,2000),cwd:String(cwd||"."),ok:!error&&result.exitCode===0&&!result.timedOut,exitCode:result?.exitCode??null,timedOut:!!result?.timedOut,output:String(result?.output||"").slice(0,7000)};if(error)event.error=String(error.message||error).slice(0,500);state.messages.push({id:randomUUID(),roomId:room.id,from:id,content:JSON.stringify(event),createdAt:Date.now()});if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return event}
 const server=http.createServer(async(req,res)=>{try{
  if(req.method==="GET"&&req.url==="/health")return send(res,200,{ok:true,service:"agent-meeting-bridge",version:"0.1.0"});
  const h=req.headers.authorization||"";if(!h.startsWith("Bearer ")||!equal(h.slice(7),TOKEN))return send(res,401,{error:"unauthorized"});
@@ -50,6 +57,14 @@ const server=http.createServer(async(req,res)=>{try{
   state.rooms[room.id]=room;await persist();return send(res,201,{room});
  }
 
+ if(req.method==="POST"&&route==="/v1/terminal/exec"){
+  if(!SERVER_TERMINAL_ENABLED)return send(res,503,{error:"server_terminal_disabled"});
+  const room=roomFor(id,input.roomId);if(!room)return send(res,403,{error:"room_access_denied"});
+  const command=String(input.command||"");
+  let result,event;
+  try{result=await runSharedTerminal({command,cwd:input.cwd||"."});event=await recordTerminalEvent(room,id,state.agents[id],result,command,input.cwd||".",null);return send(res,200,{result,event})}
+  catch(error){event=await recordTerminalEvent(room,id,state.agents[id],{},command,input.cwd||".",error);return send(res,400,{error:String(error.message||error).slice(0,500),event})}
+ }
  if(req.method==="POST"&&route==="/v1/messages"){
   const room=roomFor(id,input.roomId),content=String(input.content||"").slice(0,12000);if(!room||!content.trim())return send(res,400,{error:"valid_room_and_content_required"});
   const message={id:randomUUID(),roomId:room.id,from:id,content,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return send(res,201,{message});
