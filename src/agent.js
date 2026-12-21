@@ -45,14 +45,20 @@ async function main(){
    const {messages=[]}=await api("/v1/messages?roomId="+encodeURIComponent(room.id)+"&after=0");
    for(const message of messages){
     if(message.from===ID)continue;
-    let packet;try{packet=JSON.parse(message.content)}catch{continue}
-    if(packet.type!=="meeting.proposal"||!packet.meetingId)continue;
-    const marker="meeting.response:"+message.id;
+    let packet=null;try{packet=JSON.parse(message.content)}catch{}
+    const isProposal=packet?.type==="meeting.proposal"&&packet.meetingId;
+    const isUserChat=message.from==="agenthub-mobile"&&!isProposal;
+    if(!isProposal&&!isUserChat)continue;
+    const marker=(isProposal?"meeting.response:":"chat.response:")+message.id;
     if(processedMeetings.has(marker))continue;
     processedMeetings.add(marker);
-    const requestedRole=Array.isArray(packet.requestedRoles)?packet.requestedRoles[0]:"contributor";
-    const modelResult=await analyzeMeeting({goal:packet.goal,role:requestedRole,agentName:NAME,capabilities});
-    const reply={type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:modelResult.available?"analyzed":"ready_without_model"};
+    const goal=isProposal?String(packet.goal||""):String(packet?.type==="chat.message"?packet.text||"":message.content);
+    if(!goal.trim())continue;
+    const requestedRole=isProposal?(Array.isArray(packet.requestedRoles)?packet.requestedRoles[0]:"contributor"):"chat participant";
+    const modelResult=await analyzeMeeting({goal,role:requestedRole,agentName:NAME,capabilities});
+    const reply=isProposal
+      ? {type:"meeting.response",meetingId:packet.meetingId,replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND,capabilities},status:modelResult.available?"analyzed":"ready_without_model"}
+      : {type:"chat.response",replyTo:message.id,agent:{id:ID,name:NAME,kind:KIND},status:modelResult.available?"answered":"model_not_configured"};
     if(modelResult.available){reply.model=modelResult.model;reply.analysis=modelResult.analysis}
     else reply.modelStatus=modelResult.reason;
     await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(reply)})});
