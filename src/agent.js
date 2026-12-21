@@ -60,8 +60,15 @@ async function main(){
     if(!goal.trim())continue;
     const requestedRole=isProposal?(Array.isArray(packet.requestedRoles)?packet.requestedRoles[0]:"contributor"):"chat participant";
     const executeTerminal=ALLOW_TERMINAL?async(args)=>{
-     const result=await runTerminalCommand({root:ROOT,command:args.command,cwd:args.cwd||"."});
-     const event={type:"terminal.event",agent:{id:ID,name:NAME,kind:KIND},command:String(args.command||"").slice(0,2000),cwd:String(args.cwd||"."),ok:result.exitCode===0&&!result.timedOut,exitCode:result.exitCode,timedOut:!!result.timedOut,output:String(result.output||"").slice(0,7000)};
+     let result,event;
+     try{
+      result=await runTerminalCommand({root:ROOT,command:args.command,cwd:args.cwd||"."});
+      event={type:"terminal.event",agent:{id:ID,name:NAME,kind:KIND},command:String(args.command||"").slice(0,2000),cwd:String(args.cwd||"."),ok:result.exitCode===0&&!result.timedOut,exitCode:result.exitCode,timedOut:!!result.timedOut,output:String(result.output||"").slice(0,7000)};
+     }catch(error){
+      event={type:"terminal.event",agent:{id:ID,name:NAME,kind:KIND},command:String(args.command||"").slice(0,2000),cwd:String(args.cwd||"."),ok:false,error:String(error.message||error).slice(0,500)};
+      await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(event)})});
+      throw error;
+     }
      await api("/v1/messages",{method:"POST",body:JSON.stringify({roomId:room.id,content:JSON.stringify(event)})});
      return result;
     }:null;
