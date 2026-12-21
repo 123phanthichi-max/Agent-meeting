@@ -11,6 +11,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -141,9 +142,17 @@ def execute_job(root: Path, job: dict[str, Any]) -> dict[str, Any]:
         if len(encoded) > MAX_FILE_BYTES:
             raise BridgeError("file_too_large")
         target.parent.mkdir(parents=True, exist_ok=True)
-        temp = target.with_name(target.name + ".agenthub-tmp")
-        temp.write_bytes(encoded)
-        temp.replace(target)
+        temp_name = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="wb", dir=target.parent, prefix=".agenthub-", suffix=".tmp", delete=False) as temp:
+                temp_name = temp.name
+                temp.write(encoded)
+                temp.flush()
+                os.fsync(temp.fileno())
+            os.replace(temp_name, target)
+        finally:
+            if temp_name and os.path.exists(temp_name):
+                os.unlink(temp_name)
         return {"path": str(target.relative_to(root)), "bytes_written": len(encoded)}
 
     if op == "workspace.run":
