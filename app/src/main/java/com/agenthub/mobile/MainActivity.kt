@@ -130,6 +130,8 @@ class MainActivity : Activity() {
         )
         serverMembersOutput = outputView("Danh sách thành viên sẽ hiện ở đây.")
         privateServers.addView(space(8)); privateServers.addView(serverMembersOutput)
+        privateServers.addView(space(8))
+        actionButton(privateServers, "THU HỒI QUYỀN AGENT ID Ở Ô NHIỆM VỤ", false) { revokeSelectedMember() }
 
         val agents = card(page, "02  /  ĐỘI NGŨ AGENT", "Xem agent nào đang trực tuyến và khả năng của chúng")
         agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena-worker,openhands-worker")
@@ -299,6 +301,19 @@ class MainActivity : Activity() {
                     m.optString("name") + " [" + m.optString("kind") + "]\\nID: " + m.optString("id"))
             }
             runOnUiThread { serverMembersOutput.text = if (lines.isEmpty()) "Chưa có thành viên." else lines.joinToString("\\n\\n") }
+            result.toString(2)
+        }
+    }
+
+
+    private fun revokeSelectedMember() {
+        val sid = selectedServerId.text.toString().trim()
+        val memberId = targetAgent.text.toString().trim()
+        if (sid.isBlank() || memberId.isBlank()) return show("Cần Server ID và Agent ID cần thu hồi.", false)
+        runRequest {
+            val body = JSONObject().put("agentId", memberId)
+            val result = JSONObject(api("DELETE", "/v1/private-servers/" + sid + "/members", body))
+            runOnUiThread { serverMembersOutput.text = "Đã thu hồi quyền của " + memberId + ". Làm mới danh sách thành viên để cập nhật." }
             result.toString(2)
         }
     }
