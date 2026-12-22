@@ -27,7 +27,14 @@ const COMMANDS={
  "node-tests":["npm",["test"]]
 };
 function run(commandId){if(!ALLOW_RUN)throw Error("Command execution is disabled locally; set ALLOW_WORKSPACE_RUN=true to enable");const c=COMMANDS[commandId];if(!c)throw Error("Command not allowlisted on this worker");return new Promise((resolve,reject)=>{const p=spawn(c[0],c[1],{cwd:ROOT,shell:false,env:{PATH:process.env.PATH||"",HOME:process.env.HOME||"",CI:"1"}});let out="",settled=false;const finish=(fn,value)=>{if(settled)return;settled=true;clearTimeout(timer);fn(value)};const timer=setTimeout(()=>{p.kill("SIGKILL");finish(resolve,{command:commandId,exitCode:null,timedOut:true,output:out.slice(0,12000)})},120000);const collect=x=>{if(out.length<12000)out+=x.toString("utf8").slice(0,12000-out.length)};p.stdout.on("data",collect);p.stderr.on("data",collect);p.on("error",e=>finish(reject,e));p.on("close",code=>finish(resolve,{command:commandId,exitCode:code,output:out.slice(0,12000)}))})}
-async function execute(j){const a=j.args||{};switch(j.operation){case"workspace.list":return list(a.path||".");case"workspace.read":return {path:a.path,content:await read(a.path)};case"workspace.write":return write(a.path,a.content);case"workspace.run":return run(a.commandId);default:throw Error("Unsupported operation")}}
+function commandIdFromArgv(argv){
+ if(!Array.isArray(argv)||!argv.length||argv.length>25||argv.some(x=>typeof x!=="string"))throw Error("Invalid command argv");
+ for(const [id,[program,args]] of Object.entries(COMMANDS)){
+  if(argv.length===args.length+1&&argv[0]===program&&args.every((arg,index)=>argv[index+1]===arg))return id;
+ }
+ throw Error("Command argv is not in the local allowlist");
+}
+async function execute(j){const a=j.args||{};switch(j.operation){case"workspace.list":return list(a.path||".");case"workspace.read":return {path:a.path,content:await read(a.path)};case"workspace.write":return write(a.path,a.content);case"workspace.run":return run(Array.isArray(a.argv)?commandIdFromArgv(a.argv):a.commandId);default:throw Error("Unsupported operation")}}
 async function main(){
  const processedMeetings=new Set();
  const workerStartedAt=Date.now();
