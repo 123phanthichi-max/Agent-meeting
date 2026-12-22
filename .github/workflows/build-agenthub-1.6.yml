@@ -1,0 +1,45 @@
+name: Build Agent Meeting 1.6 APK
+
+on:
+  push:
+    branches:
+      - release/agenthub-1.6.0
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/build-agenthub-1.6.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Build debug APK
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :app:assembleDebug
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.6.0
+          name: Agent Meeting 1.6.0
+          body: |
+            Agent Meeting 1.6.0 debug APK.
+            Includes room image/file attachments and agent task-evidence uploads.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
