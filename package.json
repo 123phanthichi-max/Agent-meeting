@@ -1,13 +1,17 @@
 {
   "name": "agent-meeting-bridge",
-  "version": "0.1.0",
+  "version": "1.6.0",
   "private": false,
   "description": "A permissioned meeting room and workspace bridge for AI agents.",
   "type": "module",
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "meet": "node src/orchestrator.js",
+    "start:shared": "bash scripts/start-shared-server.sh"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {}
 }
