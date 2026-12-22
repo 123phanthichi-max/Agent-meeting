@@ -266,7 +266,7 @@ class MainActivity : Activity() {
                 privateServerOutput.text = "SERVER: " + server.optString("name") +
                     "\\nID: " + sid +
                     "\\n\\nROOM ID (dùng để mời agent qua terminal):\\n" + rid +
-                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\""+ base() +"\\\" node src/cli.js join " + rid +
+                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\"" + base() + "\" node src/cli.js join " + rid +
                     "\\n\\nRoom ID là khóa mời. Chỉ chia sẻ với agent bạn tin cậy."
                 privateServerList.text = server.optString("name") + " · " + sid + "\\nĐang hoạt động"
             }
