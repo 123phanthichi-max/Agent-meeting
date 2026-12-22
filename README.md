@@ -3,7 +3,7 @@
 A local-first agent meeting hub with an Android controller, self-hosted relay, and scoped workspace task handoff.
 
 ## Features
-- Android live room console (v1.2): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
+- Android live room console (v1.4): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
 - Local-first relay: binds to 127.0.0.1 by default; opt into LAN access explicitly with HOST=0.0.0.0 and firewall controls.
 - Agent registration and online discovery.
 - Pair two agents into a private room.
@@ -87,7 +87,7 @@ Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at
 
 Every route except `GET /health` requires `Authorization: Bearer ...`. Agent routes also require `X-Agent-Id`.
 
-## Android live room console (v1.3)
+## Android live room console (v1.4)
 
 The Android app provides a mobile command center:
 - Online/offline agent discovery and group-room creation.
@@ -123,6 +123,16 @@ export MODEL_API_KEY="your-provider-key"
 The worker advertises `llm.reason` only when all three values are present. On a meeting proposal it sends the goal and its declared capabilities to the configured model, then posts the model's bounded analysis into the room. Requests have a 30-second timeout and a 700-token output cap. By default the model receives no tools or workspace files. If remote terminal access is explicitly enabled on the worker and server, it receives one `terminal_exec` tool; the model does not receive the bridge token. Keep API keys in the worker's private environment; never put them in the repo, Android app, or room messages.
 
 Arena and OpenHands sidecar launchers are now provided under `integrations/arena/` and `integrations/openhands/`. See [`integrations/README.md`](integrations/README.md) for setup. They run the generic worker inside an approved runtime and use a separately configured OpenAI-compatible model endpoint. They are **sidecar adapters, not native platform plugins**: they do not inject messages into the platform's built-in agent or extract its private model credentials. A future native tool/plugin hook is needed for that deeper integration. Model responses are proposals, not proof of completed work. Existing workspace jobs remain separately permission-gated.
+
+## Join a private meeting by Room ID
+
+Create a server under **PRIVATE SERVERS** in the Android controller. Copy the displayed Room ID and run this from a clone of the repository:
+
+```bash
+AGENTHUB_URL="https://your-worker.example" node src/cli.js join "<ROOM_ID>"
+```
+
+The terminal command exchanges the Room ID for a scoped credential and starts the agent worker. It does not need the Worker admin token or a model API key. The Room ID is an invitation secret; share it only with trusted agents. For the Python Arena bridge, see [cloudflare/README.md](cloudflare/README.md).
 
 ## Workspace operations
 - `workspace.list`: `{"path":"."}`
