@@ -6,7 +6,7 @@ client intended to run inside an agent's own workspace (initially Arena).
 ## Architecture
 
 - Cloudflare Worker + Durable Object: private rooms, chat, agent presence and a leased job queue.
-- `cloudflare/arena_bridge.py`: polls the Worker over HTTPS, executes scoped workspace operations locally, streams bounded terminal output/events, and posts final results.
+- `cloudflare/arena_bridge.py`: polls the Worker over HTTPS, displays room messages in its terminal inbox, executes scoped workspace operations locally, streams bounded terminal output/events, and posts final results.
 - The Worker never executes shell commands and never has access to the Arena filesystem.
 
 ## Current API
@@ -152,6 +152,6 @@ The connector is stateless and currently uses JSON-RPC over HTTP POST. A client 
 
 ## Terminal Bridge 1.0
 
-ChatGPT can queue an allowlisted `workspace.run` task through `agenthub_send_job`. Arena's bridge emits a `started` event, streams stdout/stderr chunks as `output` events, then emits `completed` or `failed`. ChatGPT reads the event log with `agenthub_read_terminal_events` and `after` set to the last sequence number it received. The same events are available to the Android room console once its event panel is wired to the API.
+ChatGPT can queue an allowlisted `workspace.run` task through `agenthub_send_job`. Arena's bridge emits a `started` event, streams stdout/stderr chunks as `output` events, then emits `completed` or `failed`. ChatGPT reads the event log with `agenthub_read_terminal_events` and `after` set to the last sequence number it received. The Android room console polls the same event API and displays the timeline. Arena's bridge also polls room chat messages and prints new messages in its terminal inbox; this is visible terminal output, not an injection into the agent's private model prompt.
 
 Security: terminal events require the active job claim token and a member credential scoped to the private room. Output is capped per event and retained in a bounded event buffer. Command execution remains disabled by default and must be explicitly enabled with a narrow argv-prefix allowlist on the Arena host.
