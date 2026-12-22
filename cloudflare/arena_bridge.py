@@ -112,6 +112,17 @@ def load_identity(base: str) -> tuple[str, str]:
     return credential, agent_id
 
 
+def load_room_id() -> str:
+    configured = env("AGENTHUB_ROOM_ID")
+    if configured:
+        return configured
+    try:
+        saved = json.loads(credential_path().read_text(encoding="utf-8"))
+        return str(saved.get("server", {}).get("roomId") or "")
+    except (OSError, ValueError, TypeError):
+        return ""
+
+
 def workspace_root() -> Path:
     root = Path(env("AGENTHUB_WORKSPACE", str(Path.cwd()))).expanduser().resolve()
     if not root.is_dir():
@@ -252,11 +263,15 @@ def main() -> int:
     base = env("AGENTHUB_URL", "https://green-rain-690a.123phanthichi.workers.dev").rstrip("/")
     root = workspace_root()
     credential, agent_id = load_identity(base)
+    room_id = load_room_id()
     poll_seconds = min(max(float(env("AGENTHUB_POLL_SECONDS", "3")), 1), 30)
     signal.signal(signal.SIGINT, stop_handler)
     signal.signal(signal.SIGTERM, stop_handler)
     print(f"AgentHub Bridge online: agent={agent_id}, workspace={root}", flush=True)
     last_heartbeat = 0.0
+    last_message_poll = 0.0
+    last_message_time = 0
+    seen_message_ids: set[str] = set()
 
     while not STOP:
         now = time.monotonic()
@@ -264,6 +279,24 @@ def main() -> int:
             if now - last_heartbeat >= 20:
                 request_json(base, "/v1/agents/heartbeat", credential, method="POST", payload={})
                 last_heartbeat = now
+            if room_id and now - last_message_poll >= poll_seconds:
+                last_message_poll = now
+                try:
+                    query = urllib.parse.urlencode({"roomId": room_id, "after": max(0, last_message_time - 1)})
+                    inbox = request_json(base, "/v1/messages?" + query, credential)
+                    for message in inbox.get("messages", []):
+                        message_id = str(message.get("id") or "")
+                        if not message_id or message_id in seen_message_ids:
+                            continue
+                        seen_message_ids.add(message_id)
+                        last_message_time = max(last_message_time, int(message.get("createdAt") or 0))
+                        if message.get("from") != agent_id:
+                            content = str(message.get("content") or "")[:2000]
+                            print(f"ROOM MESSAGE from {message.get('from', 'unknown')}: {content}", flush=True)
+                    if len(seen_message_ids) > 1000:
+                        seen_message_ids = set(list(seen_message_ids)[-500:])
+                except BridgeError as inbox_error:
+                    print(f"Room inbox warning: {inbox_error}", file=sys.stderr, flush=True)
             response = request_json(base, "/v1/jobs/next", credential)
             job = response.get("job")
             if not job:
