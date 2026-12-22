@@ -286,7 +286,7 @@ export class AgentHubState {
         await save();
         return json({ job });
       }
-      const je = route.match(/^\\/v1\\/jobs\\/([a-f0-9-]+)\\/events$/);
+      const je = route.match(/^\/v1\/jobs\/([a-f0-9-]+)\/events$/);
       if (method === "POST" && je) {
         const job = state.jobs[je[1]];
         if (!job || job.target !== effectiveId || job.status !== "running" ||
