@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var registered = false
     private var activeRoom = ""
+    private var terminalEventCursor = 0
     private val seenMessages = HashSet<String>()
     private val bg = Color.rgb(9, 14, 27)
     private val panel = Color.rgb(19, 28, 47)
@@ -390,7 +391,8 @@ class MainActivity : Activity() {
 
     private fun activateRoom(id: String) {
         if (id.isBlank()) return show("Nhập hoặc tạo Room ID trước.", false)
-        activeRoom = id; seenMessages.clear(); chatFeed.text = "Đang mở phòng $id ..."
+        activeRoom = id; terminalEventCursor = 0; seenMessages.clear(); chatFeed.text = "Đang mở phòng $id ..."
+        terminalOutput.text = "Đang tải nhật ký terminal của phòng..."
         refreshRoom()
         show("Đã chọn phòng $id. Live chat đang bật.", true)
     }
@@ -424,8 +426,46 @@ class MainActivity : Activity() {
                     if (activeRoom == id) chatFeed.text = (if (chatFeed.text.toString().startsWith("Đang mở")) "" else chatFeed.text.toString() + "\n") + newLines.joinToString("\n")
                 }
                 refreshJobsInBackground(id)
+                refreshTerminalEventsInBackground(id)
             } catch (e: Exception) {
                 runOnUiThread { if (activeRoom == id) chatFeed.text = "Không tải được phòng: " + (e.message ?: "lỗi") }
+            }
+        }
+    }
+
+    private fun refreshTerminalEventsInBackground(room: String) {
+        try {
+            val path = "/v1/terminal/events?roomId=" + URLEncoder.encode(room, "UTF-8") +
+                "&after=" + terminalEventCursor + "&limit=100"
+            val result = JSONObject(api("GET", path, null))
+            val events = result.optJSONArray("events") ?: JSONArray()
+            if (events.length() == 0) return
+            val lines = ArrayList<String>()
+            for (i in 0 until events.length()) {
+                val event = events.optJSONObject(i) ?: continue
+                val seq = event.optInt("seq")
+                if (seq > terminalEventCursor) terminalEventCursor = seq
+                val agent = event.optString("agentId", "Arena")
+                val job = event.optString("jobId")
+                when (event.optString("type")) {
+                    "started" -> lines.add("▶ [$agent] BẮT ĐẦU · $job")
+                    "output" -> lines.add("[$agent] $job\n" + event.optString("output"))
+                    "completed" -> lines.add("✓ [$agent] HOÀN TẤT · $job")
+                    "failed" -> lines.add("⚠ [$agent] THẤT BẠI · $job\n" + event.optString("output"))
+                }
+            }
+            if (lines.isNotEmpty()) runOnUiThread {
+                if (activeRoom == room) {
+                    val old = terminalOutput.text.toString()
+                    val base = if (old.startsWith("Đang tải nhật ký")) "" else old
+                    terminalOutput.text = (base + "\n\n" + lines.joinToString("\n\n")).takeLast(16000)
+                }
+            }
+        } catch (e: Exception) {
+            runOnUiThread {
+                if (activeRoom == room && terminalOutput.text.toString().startsWith("Đang tải")) {
+                    terminalOutput.text = "Chưa đọc được nhật ký terminal: " + (e.message ?: "lỗi")
+                }
             }
         }
     }
