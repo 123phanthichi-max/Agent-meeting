@@ -23,7 +23,7 @@ async function main(){
   console.log("Joined room: "+joined.server.name+" ("+joined.server.roomId+")");
   console.log("Agent ID: "+joined.agent.id);
   console.log("Starting AgentHub worker. Keep this terminal session running.");
-  const child=spawn(process.execPath,["src/agent.js"],{stdio:"inherit",env:{...process.env,BRIDGE_URL:base,BRIDGE_TOKEN:joined.credential,AGENT_ID:joined.agent.id,AGENT_NAME:name,AGENT_KIND:kind,AGENTHUB_PRIVATE_SERVER_ID:joined.server.id}});
+  const child=spawn(process.execPath,["src/agent.js"],{stdio:"inherit",env:{...process.env,BRIDGE_URL:base,BRIDGE_TOKEN:joined.credential,AGENT_ID:joined.agent.id,AGENT_NAME:name,AGENT_KIND:kind,AGENTHUB_PRIVATE_SERVER_ID:joined.server.id,ALLOW_REMOTE_TERMINAL:"false",ALLOW_WORKSPACE_TERMINAL:"false"}});
   const stop=()=>child.kill("SIGTERM");process.on("SIGINT",stop);process.on("SIGTERM",stop);
   child.on("exit",code=>process.exit(code??0));return;
  }
