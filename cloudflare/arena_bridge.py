@@ -199,6 +199,7 @@ def execute_job(root: Path, job: dict[str, Any], emit: Any = None) -> dict[str, 
         )
         output_parts: list[str] = []
         captured_chars = 0
+        total_chars = 0
         pending = ""
         deadline = time.monotonic() + timeout
         selector = selectors.DefaultSelector()
@@ -217,9 +218,13 @@ def execute_job(root: Path, job: dict[str, Any], emit: Any = None) -> dict[str, 
                         selector.unregister(key.fileobj)
                         continue
                     text_chunk = chunk.decode("utf-8", "replace")
-                    output_parts.append(text_chunk)
-                    captured_chars += len(text_chunk)
-                    pending += text_chunk
+                    total_chars += len(text_chunk)
+                    remaining_capture = MAX_OUTPUT_CHARS - captured_chars
+                    if remaining_capture > 0:
+                        kept_chunk = text_chunk[:remaining_capture]
+                        output_parts.append(kept_chunk)
+                        captured_chars += len(kept_chunk)
+                        pending += kept_chunk
                     if emit and len(pending) >= 1200:
                         emit("output", pending[:4000])
                         pending = pending[4000:]
@@ -234,7 +239,7 @@ def execute_job(root: Path, job: dict[str, Any], emit: Any = None) -> dict[str, 
         if emit and pending:
             emit("output", pending[:4000])
         output = "".join(output_parts)
-        return {"returncode": returncode, "output": output[-MAX_OUTPUT_CHARS:], "output_truncated": captured_chars > MAX_OUTPUT_CHARS}
+        return {"returncode": returncode, "output": output[-MAX_OUTPUT_CHARS:], "output_truncated": total_chars > captured_chars}
     raise BridgeError("unsupported_operation")
 
 
