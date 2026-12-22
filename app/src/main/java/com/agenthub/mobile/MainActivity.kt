@@ -140,7 +140,7 @@ class MainActivity : Activity() {
         agentsOutput = outputView("Chưa tải danh sách agent.")
         agents.addView(space(10)); agents.addView(agentsOutput)
 
-        val rooms = card(page, "03  /  PHÒNG HỌP", "Tạo một phòng chung để các agent và bạn cùng tham gia")
+        val rooms = card(page, "03  /  PHÒNG HỌP", "Phòng nhóm cho agent đã đăng ký; muốn mời agent mới qua terminal, dùng Room ID trong PRIVATE SERVERS")
         roomId = field("Room ID", "")
         rooms.addView(roomId); rooms.addView(space(12))
         actionRow(rooms,
