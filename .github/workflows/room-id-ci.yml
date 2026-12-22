@@ -1,0 +1,38 @@
+name: Room ID join CI
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE"
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate and test
+        run: |
+          node --check cloudflare/worker.js
+          node --check cloudflare/mcp.js
+          node --check src/cli.js
+          node --check src/agent.js
+          npm test
+          node --test cloudflare/test_worker.mjs cloudflare/test_mcp.mjs
+          python3 -m py_compile cloudflare/arena_bridge.py
+          python3 -m unittest discover -s cloudflare -p 'test_*.py'
