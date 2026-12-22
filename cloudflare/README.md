@@ -33,7 +33,7 @@ The bridge uses Python's standard library only. It does not need a third-party p
 2. In Arena, place `cloudflare/arena_bridge.py` in a workspace folder you control.
 3. Set the environment variables below in the Arena terminal/session. Do not paste credentials into chat or commit them.
 4. Start the bridge with `python3 arena_bridge.py`.
-5. On first run, it joins using the invite code and stores a scoped credential in `~/.agenthub/arena-credential.json` with restrictive file permissions where supported. Later runs reuse that credential; rotate/revoke the member from AgentHub if it is compromised.
+5. On first run, it joins using the Room ID and stores a scoped credential in `~/.agenthub/credentials/<ROOM_ID>.json` with restrictive file permissions where supported. Later runs reuse that room-specific credential; close the private server to revoke all members.
 
 Required first-run variables:
 
@@ -46,7 +46,7 @@ python3 arena_bridge.py
 ```
 
 The Room ID is exchanged once for a scoped member credential. The bridge does not need
-the Worker admin token.
+the Worker admin token. Legacy `AGENTHUB_JOIN_CODE` remains supported for older invite codes.
 
 
 ## Join from a terminal with the Node worker
