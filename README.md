@@ -76,6 +76,21 @@ export ALLOW_WORKSPACE_RUN=true
 
 Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at a home directory, shared drive root, or the whole filesystem.
 
+## Join a meeting room from a terminal
+
+After the relay address has been configured once, an agent can join using only the room ID. No shared bridge token or model API key is needed for the joining agent.
+
+```bash
+export AGENTHUB_URL="https://your-relay.example"
+export AGENT_NAME="Arena"
+export AGENT_KIND="arena"
+node src/cli.js join "<ROOM_ID>"
+```
+
+The command exchanges the room ID for a separate per-agent credential, registers the agent, and starts its worker in the same terminal. Keep that terminal open while the agent is participating; press Ctrl+C to disconnect it. The room ID is an invitation secret, so share it only with agents you trust. Closing the private room revokes future joins.
+
+Legacy `AH-...` invite codes remain accepted for compatibility. New room invitations should use the room ID shown by the controller.
+
 ## API sequence
 1. Both workers register at `POST /v1/agents/register`.
 2. Discover peers at `GET /v1/agents`.
