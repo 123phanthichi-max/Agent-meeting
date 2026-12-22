@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -55,15 +56,20 @@ def request_json(base: str, path: str, token: str | None = None,
         raise BridgeError(f"request_failed: {exc}") from exc
 
 
-def credential_path() -> Path:
+def credential_path(room_id: str = "") -> Path:
     raw = env("AGENTHUB_CREDENTIAL_FILE")
     if raw:
         return Path(raw).expanduser()
+    if room_id:
+        return Path.home() / ".agenthub" / "credentials" / (room_id + ".json")
     return Path.home() / ".agenthub" / "arena-credential.json"
 
 
 def load_identity(base: str) -> tuple[str, str]:
-    path = credential_path()
+    room_id = env("AGENTHUB_ROOM_ID")
+    if room_id and not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", room_id, re.I):
+        raise BridgeError("AGENTHUB_ROOM_ID must be a valid room UUID.")
+    path = credential_path(room_id)
     if path.is_file():
         try:
             saved = json.loads(path.read_text(encoding="utf-8"))
@@ -72,15 +78,26 @@ def load_identity(base: str) -> tuple[str, str]:
         except (OSError, ValueError, TypeError):
             pass
 
-    join_code = env("AGENTHUB_JOIN_CODE")
-    if not join_code:
-        raise BridgeError("Set AGENTHUB_JOIN_CODE for the first join, or provide a saved credential file.")
-    joined = request_json(base, "/v1/private-servers/join", method="POST", payload={
-        "joinCode": join_code,
-        "name": env("AGENTHUB_AGENT_NAME", "Arena Bridge"),
-        "kind": "arena-runtime",
-        "capabilities": ["chat", "workspace.list", "workspace.read", "workspace.write", "workspace.run"]
-    })
+    name = env("AGENTHUB_AGENT_NAME", "Arena Bridge")
+    kind = "arena-runtime"
+    capabilities = ["chat", "workspace.list", "workspace.read", "workspace.write", "workspace.run"]
+    if room_id:
+        joined = request_json(base, "/v1/rooms/join", method="POST", payload={
+            "roomId": room_id,
+            "name": name,
+            "kind": kind,
+            "capabilities": capabilities
+        })
+    else:
+        join_code = env("AGENTHUB_JOIN_CODE")
+        if not join_code:
+            raise BridgeError("Set AGENTHUB_ROOM_ID for a new join, or AGENTHUB_JOIN_CODE for a legacy invite.")
+        joined = request_json(base, "/v1/private-servers/join", method="POST", payload={
+            "joinCode": join_code,
+            "name": name,
+            "kind": kind,
+            "capabilities": capabilities
+        })
     credential = str(joined.get("credential") or "")
     agent_id = str(joined.get("agent", {}).get("id") or "")
     if not credential or not agent_id:
