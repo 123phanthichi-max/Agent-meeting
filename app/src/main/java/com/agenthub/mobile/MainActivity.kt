@@ -107,10 +107,10 @@ class MainActivity : Activity() {
         connection.addView(baseUrl); connection.addView(space(10)); connection.addView(token); connection.addView(space(14))
         actionButton(connection, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
 
-        val privateServers = card(page, "02  /  PRIVATE SERVERS", "Tạo khu riêng và cấp mã tham gia cho AI qua terminal")
+        val privateServers = card(page, "02  /  PRIVATE SERVERS", "Tạo khu riêng, lấy Room ID để AI tham gia từ terminal")
         privateServerName = field("Tên server, ví dụ Game Studio", "Private Server")
         privateServers.addView(privateServerName); privateServers.addView(space(10))
-        actionButton(privateServers, "TẠO PRIVATE SERVER & MÃ MỜI", true) { createPrivateServer() }
+        actionButton(privateServers, "TẠO PRIVATE SERVER & ROOM ID", true) { createPrivateServer() }
         privateServerOutput = outputView("Chưa tạo server. Kết nối bằng tài khoản quản trị trước.")
         privateServers.addView(space(10)); privateServers.addView(privateServerOutput)
         privateServers.addView(space(10))
@@ -121,7 +121,7 @@ class MainActivity : Activity() {
         privateServers.addView(space(8)); privateServers.addView(selectedServerId)
         actionRow(privateServers,
             "THÀNH VIÊN" to { refreshServerMembers() },
-            "ĐỔI MÃ MỜI" to { rotateServerCode() }
+            "ĐỔI MÃ MỜI CŨ" to { rotateServerCode() }
         )
         privateServers.addView(space(8))
         actionRow(privateServers,
@@ -266,7 +266,7 @@ class MainActivity : Activity() {
                 privateServerOutput.text = "SERVER: " + server.optString("name") +
                     "\\nID: " + sid +
                     "\\n\\nROOM ID (dùng để mời agent qua terminal):\\n" + rid +
-                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\"https://relay-cua-ban\\\" node src/cli.js join " + rid +
+                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\""+ base() +"\\\" node src/cli.js join " + rid +
                     "\\n\\nRoom ID là khóa mời. Chỉ chia sẻ với agent bạn tin cậy."
                 privateServerList.text = server.optString("name") + " · " + sid + "\\nĐang hoạt động"
             }
@@ -325,7 +325,7 @@ class MainActivity : Activity() {
         runRequest {
             val result = JSONObject(api("POST", "/v1/private-servers/" + sid + "/rotate-code", JSONObject()))
             val code = result.optString("joinCode")
-            runOnUiThread { privateServerOutput.text = "MÃ MỜI MỚI:\\n" + code + "\\n\\nMã cũ đã mất hiệu lực." }
+            runOnUiThread { privateServerOutput.text = "MÃ MỜI CŨ MỚI (tương thích):\\n" + code + "\\n\\nRoom ID không đổi." }
             result.toString(2)
         }
     }
