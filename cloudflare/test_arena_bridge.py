@@ -85,6 +85,20 @@ class ArenaBridgeTests(unittest.TestCase):
                     arena_bridge.load_identity("https://relay.example")
                 request.assert_not_called()
 
+    def test_allowlisted_command_streams_output_events(self):
+        events = []
+        with patch.dict(os.environ, {
+            "AGENTHUB_ENABLE_RUN": "true",
+            "AGENTHUB_ALLOWED_COMMANDS": '[["python3", "-c"]]'
+        }, clear=False):
+            result = arena_bridge.execute_job(self.root, {
+                "operation": "workspace.run",
+                "args": {"argv": ["python3", "-c", "print('terminal-bridge-ok')"], "timeout": 5}
+            }, emit=lambda kind, output="": events.append((kind, output)))
+        self.assertEqual(result["returncode"], 0)
+        self.assertIn("terminal-bridge-ok", result["output"])
+        self.assertTrue(any(kind == "output" and "terminal-bridge-ok" in output for kind, output in events))
+
     def test_command_execution_is_disabled_by_default(self):
         with patch.dict(os.environ, {"AGENTHUB_ENABLE_RUN": "false"}, clear=False):
             with self.assertRaisesRegex(arena_bridge.BridgeError, "command_execution_disabled"):
