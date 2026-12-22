@@ -175,7 +175,7 @@ class MainActivity : Activity() {
         val diagnostics = card(page, "06  /  TRẠNG THÁI", "Thông tin phản hồi từ relay")
         output = outputView("Sẵn sàng. Kết nối relay để bắt đầu.")
         diagnostics.addView(output)
-        page.addView(label("AGENTHUB MOBILE  •  LIVE ROOM CONSOLE  •  v1.3", muted, 10f).apply {
+        page.addView(label("AGENTHUB MOBILE  •  LIVE ROOM CONSOLE  •  v1.4", muted, 10f).apply {
             gravity = Gravity.CENTER; letterSpacing = 0.08f; setPadding(0, dp(8), 0, dp(8))
         })
     }
