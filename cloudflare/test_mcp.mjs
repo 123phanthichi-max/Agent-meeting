@@ -22,7 +22,8 @@ async function hash(value) {
 test("MCP exposes tools and joins private server using scoped credential", async () => {
   const state = { agents:{}, rooms:{r1:{id:"r1",members:["owner"],status:"open",privateServerId:"s1"}}, messages:[], jobs:{}, privateServers:{s1:{id:"s1",name:"Test",status:"open",joinCodeHash:await hash("AH-ABCDEFGH-23456789"),roomId:"r1",members:{owner:{id:"owner",name:"Owner",kind:"owner",revokedAt:null}}}} };
   const listed = await call(state,"tools/list");
-  assert.equal(listed.body.result.tools.length,7);
+  assert.equal(listed.body.result.tools.length,8);
+  assert.ok(listed.body.result.tools.some(tool => tool.name === "agenthub_read_terminal_events"));
   const joined = await call(state,"tools/call",{name:"agenthub_join",arguments:{joinCode:"AH-ABCDEFGH-23456789",name:"ChatGPT"}});
   const parsed = JSON.parse(joined.body.result.content[0].text);
   assert.match(parsed.credential,/^ahm_/);
@@ -38,4 +39,9 @@ test("MCP credential can send and read messages only in its private room", async
   assert.equal(read.body.result.structuredContent.messages.length,1);
   const denied = await call(state,"tools/call",{name:"agenthub_read_messages",arguments:{credential,roomId:"other"}});
   assert.equal(denied.body.result.isError,true);
+  state.terminalEvents = [{ seq: 1, roomId: "r1", jobId: "job1", type: "output", output: "live output", createdAt: Date.now() }];
+  const events = await call(state,"tools/call",{name:"agenthub_read_terminal_events",arguments:{credential,roomId:"r1",after:0}});
+  assert.equal(events.body.result.structuredContent.events[0].output,"live output");
+  const deniedEvents = await call(state,"tools/call",{name:"agenthub_read_terminal_events",arguments:{credential,roomId:"other"}});
+  assert.equal(deniedEvents.body.result.isError,true);
 });

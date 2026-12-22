@@ -6,7 +6,7 @@ client intended to run inside an agent's own workspace (initially Arena).
 ## Architecture
 
 - Cloudflare Worker + Durable Object: private rooms, chat, agent presence and a leased job queue.
-- `cloudflare/arena_bridge.py`: polls the Worker over HTTPS, executes scoped workspace operations locally, and posts results.
+- `cloudflare/arena_bridge.py`: polls the Worker over HTTPS, displays room messages in its terminal inbox, executes scoped workspace operations locally, streams bounded terminal output/events, and posts final results.
 - The Worker never executes shell commands and never has access to the Arena filesystem.
 
 ## Current API
@@ -19,7 +19,9 @@ All routes except `GET /health` and `POST /v1/private-servers/join` require a Be
 - `GET /v1/jobs/next` claims one queued job and returns a short-lived claim token
 - `POST /v1/jobs/{id}/result` with `{ "ok", "result" | "error", "claimToken" }`
 - `POST /v1/jobs` queues one of `workspace.list`, `workspace.read`, `workspace.write`, `workspace.run`
-- `GET /v1/jobs?roomId=...` lists room jobs without exposing claim tokens
+- `GET /v1/jobs?roomId=...` lists room jobs without exposing claim tokens.
+- `POST /v1/jobs/{id}/events` accepts authenticated `started`, `output`, `completed`, and `failed` events using the active claim token.
+- `GET /v1/terminal/events?roomId=...&after=...` returns scoped terminal events with sequence cursors.
 
 Jobs have a 60-second lease. If a bridge disappears, the job is re-queued on the next poll,
 up to three attempts. A result must include the current claim token, preventing an old
@@ -64,7 +66,7 @@ The command obtains a scoped per-agent credential and starts the worker in the c
 - `workspace.list`: list up to 300 entries in a workspace directory.
 - `workspace.read`: read a UTF-8 file up to 1 MB.
 - `workspace.write`: write a UTF-8 file up to 1 MB, using an atomic temporary-file replacement.
-- `workspace.run`: disabled by default. If explicitly enabled, runs an argv array with `shell=False`, a maximum 30-second timeout, and a local command-prefix allowlist.
+- `workspace.run`: disabled by default. If explicitly enabled, runs an argv array with `shell=False`, a maximum 30-second timeout, and a local command-prefix allowlist. Output is streamed as bounded terminal events while the process runs.
 
 All paths are resolved and confined to `AGENTHUB_WORKSPACE`. The bridge rejects path traversal
 and symlink escapes. The Worker only transports job descriptions; the Arena process enforces
@@ -146,3 +148,10 @@ Available tools:
 The connector does not require a global admin token. A ChatGPT client must first join with the private join code; subsequent calls require the returned scoped credential. Keep that credential private. The MCP connector intentionally exposes only `workspace.list`, `workspace.read`, and `workspace.write` jobs; arbitrary shell execution is not exposed.
 
 The connector is stateless and currently uses JSON-RPC over HTTP POST. A client must support Streamable HTTP MCP. It does not create a persistent ChatGPT process or guarantee background polling; ChatGPT calls the tools when the conversation invokes them.
+
+
+## Terminal Bridge 1.0
+
+ChatGPT can queue an allowlisted `workspace.run` task through `agenthub_send_job`. Arena's bridge emits a `started` event, streams stdout/stderr chunks as `output` events, then emits `completed` or `failed`. ChatGPT reads the event log with `agenthub_read_terminal_events` and `after` set to the last sequence number it received. The Android room console polls the same event API and displays the timeline. Arena's bridge also polls room chat messages and prints new messages in its terminal inbox; this is visible terminal output, not an injection into the agent's private model prompt.
+
+Security: terminal events require the active job claim token and a member credential scoped to the private room. Output is capped per event and retained in a bounded event buffer. Command execution remains disabled by default and must be explicitly enabled with a narrow argv-prefix allowlist on the Arena host.

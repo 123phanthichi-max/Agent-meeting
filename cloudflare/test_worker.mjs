@@ -59,6 +59,17 @@ test("private room, scoped join, job lease and result round-trip", async () => {
   assert.equal(claimed.data.job.id, queued.data.job.id);
   assert.ok(claimed.data.job.claimToken);
 
+  const started = await call("/v1/jobs/" + claimed.data.job.id + "/events", {
+    method: "POST", token: credential,
+    body: { type: "started", claimToken: claimed.data.job.claimToken }
+  });
+  assert.equal(started.status, 201);
+  const output = await call("/v1/jobs/" + claimed.data.job.id + "/events", {
+    method: "POST", token: credential,
+    body: { type: "output", output: "Arena terminal says hello", claimToken: claimed.data.job.claimToken }
+  });
+  assert.equal(output.status, 201);
+
   const wrong = await call("/v1/jobs/" + claimed.data.job.id + "/result", {
     method: "POST", token: credential,
     body: { ok: true, result: { items: [] }, claimToken: claimed.data.job.claimToken + "wrong" }
@@ -76,6 +87,13 @@ test("private room, scoped join, job lease and result round-trip", async () => {
   assert.equal(listed.status, 200);
   assert.equal(listed.data.jobs[0].status, "complete");
   assert.equal("claimToken" in listed.data.jobs[0], false);
+  const events = await call("/v1/terminal/events?roomId=" + encodeURIComponent(roomId), { agentId: "owner" });
+  assert.equal(events.status, 200);
+  assert.deepEqual(events.data.events.map(event => event.type), ["started", "output"]);
+  assert.equal(events.data.events[1].output, "Arena terminal says hello");
+
+  const denied = await call("/v1/terminal/events?roomId=" + encodeURIComponent(roomId), { token: "not-a-member", agentId: "outsider" });
+  assert.equal(denied.status, 401);
 });
 
 test("private member-created pair rooms retain their server scope", async () => {

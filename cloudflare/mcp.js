@@ -18,8 +18,9 @@ const tools = [
   { name: "agenthub_list_rooms", description: "List rooms accessible to this AgentHub member.", inputSchema: { type: "object", properties: { credential: { type: "string" } }, required: ["credential"] } },
   { name: "agenthub_send_message", description: "Send a chat message to a room where this member belongs.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" }, content: { type: "string" } }, required: ["credential", "roomId", "content"] } },
   { name: "agenthub_read_messages", description: "Read recent messages in a room. Use after=0 for the latest history, or pass a previous createdAt timestamp.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" }, after: { type: "number" } }, required: ["credential", "roomId"] } },
-  { name: "agenthub_send_job", description: "Queue a supported workspace task for an agent in the same private room. Supported operations: workspace.list, workspace.read, workspace.write. Does not execute shell commands.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" }, targetAgentId: { type: "string" }, operation: { type: "string", enum: ["workspace.list", "workspace.read", "workspace.write"] }, args: { type: "object" } }, required: ["credential", "roomId", "targetAgentId", "operation"] } },
-  { name: "agenthub_list_jobs", description: "List jobs sent or received by this member in a room.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" } }, required: ["credential", "roomId"] } }
+  { name: "agenthub_send_job", description: "Queue a workspace task for an agent in the same private room. Supported operations: workspace.list, workspace.read, workspace.write, workspace.run. For workspace.run pass argv as an array, never a shell command string; Arena must separately enable execution and configure its local allowlist.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" }, targetAgentId: { type: "string" }, operation: { type: "string", enum: ["workspace.list", "workspace.read", "workspace.write", "workspace.run"] }, args: { type: "object" } }, required: ["credential", "roomId", "targetAgentId", "operation"] } },
+  { name: "agenthub_list_jobs", description: "List jobs sent or received by this member in a room.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" } }, required: ["credential", "roomId"] } },
+  { name: "agenthub_read_terminal_events", description: "Read terminal activity and captured output from Arena in a private room. Use after as the last returned sequence number to fetch only new events.", inputSchema: { type: "object", properties: { credential: { type: "string" }, roomId: { type: "string" }, after: { type: "number" }, limit: { type: "number" } }, required: ["credential", "roomId"] } }
 ];
 
 export async function handleMcp(request, state, save) {
@@ -94,7 +95,8 @@ export async function handleMcp(request, state, save) {
         const room = roomFor(a.roomId), target = String(a.targetAgentId || "");
         if (!room.members.includes(target) || target === member.id || !server.members[target] || server.members[target].revokedAt) throw new Error("Job target must be another member of this private server");
         const operation = String(a.operation || "");
-        if (!["workspace.list", "workspace.read", "workspace.write"].includes(operation)) throw new Error("Unsupported operation");
+        if (!["workspace.list", "workspace.read", "workspace.write", "workspace.run"].includes(operation)) throw new Error("Unsupported operation");
+        if (operation === "workspace.run" && (!Array.isArray(a.args?.argv) || !a.args.argv.length || a.args.argv.length > 24 || a.args.argv.some(x => typeof x !== "string" || x.length > 500))) throw new Error("workspace.run requires a bounded argv array; shell strings are not accepted");
         const args = a.args && typeof a.args === "object" && !Array.isArray(a.args) ? a.args : {};
         if (JSON.stringify(args).length > 32000) throw new Error("Job arguments are too large");
         const job = { id: crypto.randomUUID(), roomId: room.id, from: member.id, target, operation, args, status: "queued", attempts: 0, maxAttempts: 3, createdAt: Date.now() };
@@ -102,6 +104,10 @@ export async function handleMcp(request, state, save) {
       } else if (name === "agenthub_list_jobs") {
         const room = roomFor(a.roomId);
         result = { jobs: Object.values(state.jobs).filter(j => j.roomId === room.id && (j.from === member.id || j.target === member.id)).slice(-100).map(({ claimToken, ...job }) => job) };
+      } else if (name === "agenthub_read_terminal_events") {
+        const room = roomFor(a.roomId), after = Math.max(0, Number(a.after || 0));
+        const limit = Math.min(200, Math.max(1, Number(a.limit || 100)));
+        result = { events: (state.terminalEvents || []).filter(e => e.roomId === room.id && e.seq > after).slice(-limit) };
       } else throw new Error("Unknown tool");
       await save();
     }

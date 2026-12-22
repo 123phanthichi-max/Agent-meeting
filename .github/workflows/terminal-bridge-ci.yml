@@ -1,0 +1,40 @@
+name: Terminal Bridge validation
+on:
+  pull_request:
+    branches: [cloudflare-relay-v1]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/terminal-bridge-ci.yml"
+  push:
+    branches: [terminal-bridge-v1]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/terminal-bridge-ci.yml"
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p source
+          curl --fail --location --retry 3 \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" \
+            | tar -xz --strip-components=1 -C source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Worker and MCP
+        run: |
+          cd source
+          node --check cloudflare/worker.js
+          node --check cloudflare/mcp.js
+          node --test cloudflare/test_worker.mjs cloudflare/test_mcp.mjs
+      - name: Validate Arena bridge
+        run: |
+          cd source
+          python3 -m py_compile cloudflare/arena_bridge.py
+          python3 -m unittest discover -s cloudflare -p 'test_*.py'
