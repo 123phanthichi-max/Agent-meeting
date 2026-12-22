@@ -1,0 +1,29 @@
+name: Terminal Bridge validation
+on:
+  pull_request:
+    branches: [cloudflare-relay-v1]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/terminal-bridge-ci.yml"
+  push:
+    branches: [terminal-bridge-v1]
+    paths:
+      - "cloudflare/**"
+      - ".github/workflows/terminal-bridge-ci.yml"
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate Worker and MCP
+        run: |
+          node --check cloudflare/worker.js
+          node --check cloudflare/mcp.js
+          node --test cloudflare/test_worker.mjs cloudflare/test_mcp.mjs
+      - name: Validate Arena bridge
+        run: |
+          python3 -m py_compile cloudflare/arena_bridge.py
+          python3 -m unittest discover -s cloudflare -p 'test_*.py'
