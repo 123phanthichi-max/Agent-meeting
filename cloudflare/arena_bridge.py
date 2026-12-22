@@ -225,7 +225,7 @@ def execute_job(root: Path, job: dict[str, Any], emit: Any = None) -> dict[str, 
                         output_parts.append(kept_chunk)
                         captured_chars += len(kept_chunk)
                         pending += kept_chunk
-                    if emit and len(pending) >= 1200:
+                    if emit and pending:
                         emit("output", pending[:4000])
                         pending = pending[4000:]
                 if process.poll() is not None and not selector.get_map():
