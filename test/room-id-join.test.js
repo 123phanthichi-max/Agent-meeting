@@ -15,7 +15,7 @@ test("private room can be joined using only its room ID", async (t) => {
   const token = "test-bridge-token-that-is-long-enough";
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, [new URL("../src/server.js", import.meta.url).pathname], {
-    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", BRIDGE_TOKEN: token, DATA_DIR: dataDir, SERVER_TERMINAL_ENABLED: "false" },
+    env: { ...process.env, PORT: String(port), HOST: "127.0.0.1", BRIDGE_TOKEN: token, DATA_DIR: dataDir, SERVER_WORKSPACE_ROOT: path.join(dataDir, "workspace"), SERVER_TERMINAL_ENABLED: "false" },
     stdio: ["ignore", "ignore", "pipe"]
   });
   t.after(async () => {
@@ -57,4 +57,9 @@ test("private room can be joined using only its room ID", async (t) => {
 
   const invalid = await fetch(base + "/v1/rooms/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ roomId: "not-a-room-id", name: "Intruder" }) });
   assert.equal(invalid.status, 404);
+
+  const closed = await fetch(base + `/v1/private-servers/${roomServer.id}/close`, { method: "POST", headers: adminHeaders, body: "{}" });
+  assert.equal(closed.status, 200);
+  const revoked = await fetch(base + "/v1/rooms/join", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ roomId: roomServer.roomId, name: "Late Agent" }) });
+  assert.equal(revoked.status, 404);
 });
