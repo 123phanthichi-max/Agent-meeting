@@ -92,6 +92,26 @@ export class AgentHubState {
           if (memberAuth) break;
         }
       }
+      if (method === "POST" && route === "/v1/rooms/join") {
+        const roomId = String(input.roomId || "").trim();
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(roomId))
+          return json({ error: "room_not_joinable" }, 404);
+        const privateServer = Object.values(state.privateServers).find(s => s.status === "open" && s.roomId === roomId);
+        const room = privateServer ? state.rooms[privateServer.roomId] : null;
+        if (!privateServer || !room || room.status !== "open")
+          return json({ error: "room_not_joinable" }, 404);
+        const name = clean(input.name || "Agent");
+        const kind = clean(input.kind || "generic");
+        if (!name) return json({ error: "agent_name_required" }, 400);
+        const agentId = "ps-" + uuid();
+        const credential = newCredential();
+        const member = { id: agentId, name, kind, credentialHash: await hash(credential), joinedAt: Date.now(), lastSeen: Date.now(), revokedAt: null };
+        privateServer.members[agentId] = member;
+        state.agents[agentId] = { id: agentId, name, kind, capabilities: Array.isArray(input.capabilities) ? input.capabilities.slice(0, 30) : ["chat"], lastSeen: Date.now() };
+        if (!room.members.includes(agentId)) room.members.push(agentId);
+        await save();
+        return json({ server: { id: privateServer.id, name: privateServer.name, status: privateServer.status, roomId: room.id, members: Object.values(privateServer.members).filter(m => !m.revokedAt).length }, room: { id: room.id }, agent: { id: agentId, name, kind }, credential }, 201);
+      }
       if (method === "POST" && route === "/v1/private-servers/join") {
         const code = String(input.joinCode || "").trim().toUpperCase();
         if (!/^AH-[A-HJ-NP-Z2-9]{8}-[A-HJ-NP-Z2-9]{8}$/.test(code))

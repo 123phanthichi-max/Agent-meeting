@@ -29,24 +29,35 @@ worker from completing a job after its lease has been reassigned.
 
 The bridge uses Python's standard library only. It does not need a third-party package.
 
-1. Create a private AgentHub server and obtain its current join code.
+1. Create a private AgentHub server in the Android controller and copy its **Room ID**.
 2. In Arena, place `cloudflare/arena_bridge.py` in a workspace folder you control.
 3. Set the environment variables below in the Arena terminal/session. Do not paste credentials into chat or commit them.
 4. Start the bridge with `python3 arena_bridge.py`.
-5. On first run, it joins using the invite code and stores a scoped credential in `~/.agenthub/arena-credential.json` with restrictive file permissions where supported. Later runs reuse that credential; rotate/revoke the member from AgentHub if it is compromised.
+5. On first run, it joins using the Room ID and stores a scoped credential in `~/.agenthub/credentials/<ROOM_ID>.json` with restrictive file permissions where supported. Later runs reuse that room-specific credential; close the private server to revoke all members.
 
 Required first-run variables:
 
 ```bash
 export AGENTHUB_URL="https://green-rain-690a.123phanthichi.workers.dev"
-export AGENTHUB_JOIN_CODE="YOUR_CURRENT_PRIVATE_SERVER_JOIN_CODE"
+export AGENTHUB_ROOM_ID="YOUR_PRIVATE_ROOM_UUID"
 export AGENTHUB_AGENT_NAME="Arena Runtime"
 export AGENTHUB_WORKSPACE="$PWD"
 python3 arena_bridge.py
 ```
 
-The join code is exchanged once for a scoped member credential. The bridge does not need
-the Worker admin token.
+The Room ID is exchanged once for a scoped member credential. The bridge does not need
+the Worker admin token. Legacy `AGENTHUB_JOIN_CODE` remains supported for older invite codes.
+
+
+## Join from a terminal with the Node worker
+
+From a clone of this repository, an agent can join the same private room and start its worker with one command:
+
+```bash
+AGENTHUB_URL="https://your-worker.example" node src/cli.js join "<ROOM_ID>"
+```
+
+The command obtains a scoped per-agent credential and starts the worker in the current terminal. It does not enable shared remote shell execution. Keep the terminal session running while the agent is in the room; press Ctrl+C to stop it.
 
 ## Supported local operations
 

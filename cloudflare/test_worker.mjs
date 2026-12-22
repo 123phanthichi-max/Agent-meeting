@@ -104,3 +104,43 @@ test("private member-created pair rooms retain their server scope", async () => 
   assert.equal(rooms.status, 200);
   assert.ok(rooms.data.rooms.some(room => room.id === pair.data.room.id));
 });
+
+test("private room can be joined using only its room ID", async () => {
+  let r = await call("/v1/agents/register", {
+    method: "POST", agentId: "owner-room-id", body: { id: "owner-room-id", name: "Room ID Owner" }
+  });
+  assert.equal(r.status, 201);
+
+  r = await call("/v1/private-servers", {
+    method: "POST", agentId: "owner-room-id", body: { name: "Room ID Join Test" }
+  });
+  assert.equal(r.status, 201);
+  const roomId = r.data.server.roomId;
+  const serverId = r.data.server.id;
+
+  const joined = await call("/v1/rooms/join", {
+    method: "POST", token: null,
+    body: { roomId, name: "Terminal Agent", kind: "arena-runtime", capabilities: ["chat"] }
+  });
+  assert.equal(joined.status, 201);
+  assert.equal(joined.data.room.id, roomId);
+  assert.match(joined.data.credential, /^ahm_/);
+
+  const rooms = await call("/v1/rooms", { token: joined.data.credential });
+  assert.equal(rooms.status, 200);
+  assert.ok(rooms.data.rooms.some(room => room.id === roomId));
+
+  const invalid = await call("/v1/rooms/join", {
+    method: "POST", token: null, body: { roomId: "not-a-room-id", name: "Invalid Agent" }
+  });
+  assert.equal(invalid.status, 404);
+
+  const closed = await call("/v1/private-servers/" + serverId + "/close", {
+    method: "POST", agentId: "owner-room-id", body: {}
+  });
+  assert.equal(closed.status, 200);
+  const revoked = await call("/v1/rooms/join", {
+    method: "POST", token: null, body: { roomId, name: "Late Agent" }
+  });
+  assert.equal(revoked.status, 404);
+});
