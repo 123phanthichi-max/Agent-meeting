@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import selectors
 import signal
 import subprocess
 import sys
@@ -127,7 +128,7 @@ def safe_path(root: Path, raw: Any) -> Path:
     return candidate
 
 
-def execute_job(root: Path, job: dict[str, Any]) -> dict[str, Any]:
+def execute_job(root: Path, job: dict[str, Any], emit: Any = None) -> dict[str, Any]:
     op = job.get("operation")
     args = job.get("args") or {}
     if not isinstance(args, dict):
@@ -190,13 +191,50 @@ def execute_job(root: Path, job: dict[str, Any]) -> dict[str, Any]:
         if not cwd.is_dir():
             raise BridgeError("working_directory_not_found")
         timeout = min(max(int(args.get("timeout", DEFAULT_TIMEOUT)), 1), 30)
-        completed = subprocess.run(
+        process = subprocess.Popen(
             argv, cwd=str(cwd), stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            text=True, errors="replace", timeout=timeout, shell=False,
+            bufsize=0, shell=False,
             env={**os.environ, "CI": "1", "GIT_TERMINAL_PROMPT": "0"}
         )
-        return {"returncode": completed.returncode, "output": completed.stdout[-MAX_OUTPUT_CHARS:]}
+        output_parts: list[str] = []
+        captured_chars = 0
+        pending = ""
+        deadline = time.monotonic() + timeout
+        selector = selectors.DefaultSelector()
+        assert process.stdout is not None
+        selector.register(process.stdout, selectors.EVENT_READ)
+        try:
+            while selector.get_map():
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    process.kill()
+                    process.wait()
+                    raise BridgeError("command_timeout")
+                for key, _ in selector.select(min(0.25, remaining)):
+                    chunk = os.read(key.fileobj.fileno(), 4096)
+                    if not chunk:
+                        selector.unregister(key.fileobj)
+                        continue
+                    text_chunk = chunk.decode("utf-8", "replace")
+                    output_parts.append(text_chunk)
+                    captured_chars += len(text_chunk)
+                    pending += text_chunk
+                    if emit and len(pending) >= 1200:
+                        emit("output", pending[:4000])
+                        pending = pending[4000:]
+                if process.poll() is not None and not selector.get_map():
+                    break
+            returncode = process.wait(timeout=max(0.1, deadline - time.monotonic()))
+        finally:
+            selector.close()
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        if emit and pending:
+            emit("output", pending[:4000])
+        output = "".join(output_parts)
+        return {"returncode": returncode, "output": output[-MAX_OUTPUT_CHARS:], "output_truncated": captured_chars > MAX_OUTPUT_CHARS}
     raise BridgeError("unsupported_operation")
 
 
@@ -231,12 +269,22 @@ def main() -> int:
                 print(f"Rejected job {job.get('id')}: missing claim token", file=sys.stderr, flush=True)
                 time.sleep(1)
                 continue
+            job_id = urllib.parse.quote(str(job.get("id", "")), safe="")
+            def emit(event_type: str, output: str = "") -> None:
+                try:
+                    request_json(base, f"/v1/jobs/{job_id}/events", credential, method="POST",
+                                 payload={"claimToken": claim_token, "type": event_type, "output": output})
+                except BridgeError as event_error:
+                    print(f"Terminal event delivery warning: {event_error}", file=sys.stderr, flush=True)
+            emit("started")
             try:
-                result = execute_job(root, job)
+                result = execute_job(root, job, emit=emit)
                 payload = {"ok": True, "result": result, "claimToken": claim_token}
+                emit("completed")
             except Exception as exc:
                 payload = {"ok": False, "error": str(exc)[:2000], "claimToken": claim_token}
-            request_json(base, f"/v1/jobs/{urllib.parse.quote(str(job.get('id', '')), safe='')}/result",
+                emit("failed", str(exc)[:1500])
+            request_json(base, f"/v1/jobs/{job_id}/result",
                          credential, method="POST", payload=payload)
             print(f"Job {job.get('id')} -> {'complete' if payload['ok'] else 'failed'}", flush=True)
         except BridgeError as exc:
