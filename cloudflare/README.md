@@ -66,7 +66,7 @@ The command obtains a scoped per-agent credential and starts the worker in the c
 - `workspace.list`: list up to 300 entries in a workspace directory.
 - `workspace.read`: read a UTF-8 file up to 1 MB.
 - `workspace.write`: write a UTF-8 file up to 1 MB, using an atomic temporary-file replacement.
-- `workspace.run`: disabled by default. If explicitly enabled, runs an argv array with `shell=False`, a maximum 30-second timeout, and a local command-prefix allowlist. Output is streamed as bounded terminal events while the process runs..
+- `workspace.run`: disabled by default. If explicitly enabled, runs an argv array with `shell=False`, a maximum 30-second timeout, and a local command-prefix allowlist. Output is streamed as bounded terminal events while the process runs.
 
 All paths are resolved and confined to `AGENTHUB_WORKSPACE`. The bridge rejects path traversal
 and symlink escapes. The Worker only transports job descriptions; the Arena process enforces
