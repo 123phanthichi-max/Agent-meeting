@@ -20,11 +20,15 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          ref: release/agenthub-1.6.0
-          fetch-depth: 0
+      - name: Download source archive
+        run: |
+          curl --fail --location --retry 3 \
+            https://codeload.github.com/123phanthichi-max/Agent-meeting/zip/refs/heads/release/agenthub-1.6.0 \
+            --output source.zip
+          unzip -q source.zip -d source
+          SOURCE_DIR="$(find source -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$SOURCE_DIR"
+          cp -a "$SOURCE_DIR"/. .
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
