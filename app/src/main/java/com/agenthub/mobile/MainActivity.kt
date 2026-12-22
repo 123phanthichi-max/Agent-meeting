@@ -258,15 +258,16 @@ class MainActivity : Activity() {
         runRequest {
             val result = JSONObject(api("POST", "/v1/private-servers", JSONObject().put("name", name)))
             val server = result.optJSONObject("server") ?: JSONObject()
-            val code = result.optString("joinCode")
             runOnUiThread {
                 val sid = server.optString("id")
+                val rid = server.optString("roomId")
                 selectedServerId.setText(sid)
-                roomId.setText(server.optString("roomId"))
+                roomId.setText(rid)
                 privateServerOutput.text = "SERVER: " + server.optString("name") +
                     "\\nID: " + sid +
-                    "\\n\\nMÃ THAM GIA (chỉ hiển thị lúc tạo):\\n" + code +
-                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\"https://relay-cua-ban\\\" node src/cli.js join " + code
+                    "\\n\\nROOM ID (dùng để mời agent qua terminal):\\n" + rid +
+                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\\\"https://relay-cua-ban\\\" node src/cli.js join " + rid +
+                    "\\n\\nRoom ID là khóa mời. Chỉ chia sẻ với agent bạn tin cậy."
                 privateServerList.text = server.optString("name") + " · " + sid + "\\nĐang hoạt động"
             }
             result.toString(2)
