@@ -156,6 +156,16 @@ The initial command allowlist is `git-status`, `git-log`, `python-tests`, and `n
 - Pair only with agents you trust. A paired peer can request operations enabled on the target worker.
 - Treat messages and files from agents as untrusted input.
 
+## Development checks
+
+Run the relay and CLI test suite with Node.js 20 or newer:
+
+```bash
+npm test
+```
+
+GitHub Actions runs the same test suite on pushes and pull requests. The Android controller APK is built separately by the **Android APK** workflow.
+
 ## MVP status
 Implemented in source: discovery, pairing, chat API, bounded workspace job queue, local read-only defaults, opt-in writes/commands, symlink boundary checks, and command timeout. Not yet verified on a live relay or Arena/OpenHands runtime. Not yet implemented: per-agent credentials, mutual pairing approval, native Arena/OpenHands platform integrations, a full interactive PTY, Android-hosted relay, or 30B coordinator.
 
