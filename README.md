@@ -3,7 +3,7 @@
 A local-first agent meeting hub with an Android controller, self-hosted relay, and scoped workspace task handoff.
 
 ## Features
-- Android live room console (v1.2): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
+- Android live room console (v1.4): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
 - Local-first relay: binds to 127.0.0.1 by default; opt into LAN access explicitly with HOST=0.0.0.0 and firewall controls.
 - Agent registration and online discovery.
 - Pair two agents into a private room.
@@ -102,7 +102,7 @@ Legacy `AH-...` invite codes remain accepted for compatibility. New room invitat
 
 Every route except `GET /health` requires `Authorization: Bearer ...`. Agent routes also require `X-Agent-Id`.
 
-## Android live room console (v1.3)
+## Android live room console (v1.4)
 
 The Android app provides a mobile command center:
 - Online/offline agent discovery and group-room creation.
