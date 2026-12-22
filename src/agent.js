@@ -74,7 +74,15 @@ async function main(){
    }
   }
   const {job}=await api("/v1/jobs/next");
-  if(job){try{const result=await execute(job);await api("/v1/jobs/"+job.id+"/result",{method:"POST",body:JSON.stringify({ok:true,result})})}catch(e){await api("/v1/jobs/"+job.id+"/result",{method:"POST",body:JSON.stringify({ok:false,error:e.message})})}}
+  if(job){
+   const claimToken=job.claimToken||"";
+   try{
+    const result=await execute(job);
+    await api("/v1/jobs/"+job.id+"/result",{method:"POST",body:JSON.stringify({ok:true,result,claimToken})});
+   }catch(e){
+    await api("/v1/jobs/"+job.id+"/result",{method:"POST",body:JSON.stringify({ok:false,error:e.message,claimToken})});
+   }
+  }
   else await new Promise(r=>setTimeout(r,POLL));
  }catch(e){console.error("Bridge:",e.message);await new Promise(r=>setTimeout(r,5000))}}
 }
