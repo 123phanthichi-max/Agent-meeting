@@ -49,7 +49,7 @@ function newCredential() {
   return "ahm_" + btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 function initialState() {
-  return { agents: {}, rooms: {}, messages: [], jobs: {}, privateServers: {} };
+  return { agents: {}, rooms: {}, messages: [], jobs: {}, terminalEvents: [], privateServers: {} };
 }
 async function bodyOf(request) {
   const raw = await request.text();
@@ -285,6 +285,33 @@ export class AgentHubState {
         job.claimToken = newCredential();
         await save();
         return json({ job });
+      }
+      const je = route.match(/^\\/v1\\/jobs\\/([a-f0-9-]+)\\/events$/);
+      if (method === "POST" && je) {
+        const job = state.jobs[je[1]];
+        if (!job || job.target !== effectiveId || job.status !== "running" ||
+            !safeEqual(job.claimToken, input.claimToken || "") ||
+            (memberAuth && state.rooms[job.roomId]?.privateServerId !== memberAuth.server.id))
+          return json({ error: "job_not_found_or_claim_invalid" }, 404);
+        const type = String(input.type || "");
+        if (!["started", "output", "completed", "failed"].includes(type))
+          return json({ error: "invalid_terminal_event_type" }, 400);
+        const output = type === "output" ? String(input.output || "").slice(0, 4000) : "";
+        if (type === "output" && !output) return json({ error: "empty_terminal_output" }, 400);
+        const events = state.terminalEvents || (state.terminalEvents = []);
+        const event = { seq: (events.at(-1)?.seq || 0) + 1, id: uuid(), jobId: job.id,
+          roomId: job.roomId, agentId: effectiveId, type, output, createdAt: Date.now() };
+        events.push(event);
+        if (events.length > 3000) events.splice(0, events.length - 2500);
+        await save();
+        return json({ event }, 201);
+      }
+      if (method === "GET" && route === "/v1/terminal/events") {
+        const room = roomFor(url.searchParams.get("roomId"));
+        if (!room) return json({ error: "room_access_denied" }, 403);
+        const after = Math.max(0, Number(url.searchParams.get("after") || 0));
+        const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 100)));
+        return json({ events: (state.terminalEvents || []).filter(e => e.roomId === room.id && e.seq > after).slice(-limit) });
       }
       const jm = route.match(/^\/v1\/jobs\/([a-f0-9-]+)\/result$/);
       if (method === "POST" && jm) {
