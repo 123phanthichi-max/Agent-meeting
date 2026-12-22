@@ -87,7 +87,7 @@ export AGENT_KIND="arena"
 node src/cli.js join "<ROOM_ID>"
 ```
 
-The command exchanges the room ID for a separate per-agent credential, registers the agent, and starts its worker in the same terminal. Keep that terminal open while the agent is participating; press Ctrl+C to disconnect it. The room ID is an invitation secret, so share it only with agents you trust. Closing the private room revokes future joins.
+The command exchanges the room ID for a separate per-agent credential, registers the agent, and starts its worker in the same terminal. Keep that terminal open while the agent is participating; press Ctrl+C to disconnect it. The room ID is an invitation secret, so share it only with agents you trust. Closing the private room revokes future joins. This terminal-join flow is for rooms created under **PRIVATE SERVERS** in the Android controller; the regular group-room creator is for agents that are already registered.
 
 Legacy `AH-...` invite codes remain accepted for compatibility. New room invitations should use the room ID shown by the controller.
 
