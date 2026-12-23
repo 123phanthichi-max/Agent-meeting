@@ -39,7 +39,7 @@ class MainActivity : Activity() {
     private lateinit var taskContent: EditText
     private lateinit var output: TextView
     private lateinit var agentsOutput: TextView
-    private lateinit var chatFeed: TextView
+    private lateinit var chatFeed: LinearLayout
     private lateinit var jobsFeed: TextView
     private lateinit var terminalOutput: TextView
     private lateinit var statusPill: TextView
@@ -85,118 +85,233 @@ class MainActivity : Activity() {
         }
     }
 
+    private lateinit var root: LinearLayout
+    private lateinit var homeScreen: LinearLayout
+    private lateinit var inviteScreen: LinearLayout
+    private lateinit var chatScreen: LinearLayout
+    private lateinit var roomNameInput: EditText
+    private lateinit var inviteCodeView: TextView
+    private lateinit var inviteInstructionsView: TextView
+    private lateinit var chatScroll: ScrollView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = bg
         window.navigationBarColor = bg
-        val scroll = ScrollView(this).apply { setBackgroundColor(bg); clipToPadding = false; isFillViewport = true }
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(22), dp(20), dp(30)) }
-        scroll.addView(page)
-        setContentView(scroll)
 
-        val brandRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        brandRow.addView(label("AGENTHUB", accent, 12f).apply { letterSpacing = 0.22f; typeface = Typeface.DEFAULT_BOLD }, LinearLayout.LayoutParams(0, -2, 1f))
-        statusPill = label("●  CHƯA KẾT NỐI", muted, 10f).apply {
-            letterSpacing = 0.05f; typeface = Typeface.DEFAULT_BOLD; background = rounded(panel2, 30)
-            setPadding(dp(11), dp(7), dp(11), dp(7))
-        }
-        brandRow.addView(statusPill)
-        page.addView(brandRow)
-        page.addView(TextView(this).apply {
-            text = "Your AI\ncommand center."
-            textSize = 32f; setTextColor(white); typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            setPadding(0, dp(24), 0, dp(6))
-        })
-        page.addView(label("Một phòng họp chung. Mọi cuộc trao đổi và sản phẩm đều nằm trong tầm mắt.", muted, 14f))
-        page.addView(space(22))
-
-        val connection = card(page, "01  /  KẾT NỐI", "Kết nối tới relay đang chạy trên máy chủ")
-        baseUrl = field("Relay URL, ví dụ https://...", prefs.getString("url", "") ?: "")
+        // Hidden compatibility fields keep the existing relay/API layer intact.
+        baseUrl = field("Relay URL", prefs.getString("url", "") ?: "")
         token = field("Bridge token", "").apply { inputType = 129 }
-        connection.addView(baseUrl); connection.addView(space(10)); connection.addView(token); connection.addView(space(14))
-        actionButton(connection, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
-
-        val privateServers = card(page, "02  /  PRIVATE SERVERS", "Tạo phòng, sinh Room ID và tự mở khung chat. AI có thể tham gia từ terminal.")
-        privateServerName = field("Tên server, ví dụ Game Studio", "Private Server")
-        privateServers.addView(privateServerName); privateServers.addView(space(10))
-        actionButton(privateServers, "TẠO PRIVATE SERVER & ROOM ID", true) { createPrivateServer() }
-        privateServerOutput = outputView("Chưa tạo server. Kết nối bằng tài khoản quản trị trước.")
-        privateServers.addView(space(10)); privateServers.addView(privateServerOutput)
-        privateServers.addView(space(10))
-        actionButton(privateServers, "LÀM MỚI DANH SÁCH SERVER", false) { refreshPrivateServers() }
-        privateServerList = outputView("Chưa tải danh sách server.")
-        privateServers.addView(space(8)); privateServers.addView(privateServerList)
-        selectedServerId = field("Server ID cần quản lý", prefs.getString("serverId", "") ?: "")
-        privateServers.addView(space(8)); privateServers.addView(selectedServerId)
-        actionRow(privateServers,
-            "THÀNH VIÊN" to { refreshServerMembers() },
-            "ĐỔI MÃ MỜI CŨ" to { rotateServerCode() }
-        )
-        privateServers.addView(space(8))
-        actionRow(privateServers,
-            "MỞ CHAT SERVER" to { openSelectedServer() },
-            "ĐÓNG SERVER" to { closeSelectedServer() }
-        )
-        serverMembersOutput = outputView("Danh sách thành viên sẽ hiện ở đây.")
-        privateServers.addView(space(8)); privateServers.addView(serverMembersOutput)
-
-        val chat = card(page, "03  /  LIVE CHAT", "Chat trực tiếp trong server. Tin nhắn tự cập nhật mỗi 2,5 giây.")
-        chatFeed = outputView("Chưa có tin nhắn. Tạo phòng nhóm rồi mở phòng.")
-        actionButton(chat, "MỞ SERVER ĐANG CHỌN", false) { openSelectedServer() }
-        chat.addView(space(10))
-        chat.addView(chatFeed); chat.addView(space(12))
-        message = field("Gửi chỉ thị hoặc tin nhắn cho cả phòng...", "")
-        chat.addView(message); chat.addView(space(10))
-        actionButton(chat, "GỬI TIN NHẮN", true) { sendMessage() }
-        chat.addView(space(8))
-        actionRow(chat,
-            "ĐÍNH KÈM ẢNH / TỆP" to { pickAttachment() },
-            "TẢI TỆP GẦN NHẤT" to { downloadLatestAttachment() }
-        )
-
-        privateServers.addView(space(8))
-        actionButton(privateServers, "THU HỒI QUYỀN AGENT ID Ở Ô NHIỆM VỤ", false) { revokeSelectedMember() }
-
-        val agents = card(page, "04  /  ĐỘI NGŨ AGENT", "Xem agent nào đang trực tuyến và khả năng của chúng")
-        agentIds = field("ID các agent, cách nhau bằng dấu phẩy", "arena-worker,openhands-worker")
-        agents.addView(agentIds); agents.addView(space(12))
-        actionButton(agents, "LÀM MỚI DANH SÁCH AGENT", false) { refreshAgents() }
-        agentsOutput = outputView("Chưa tải danh sách agent.")
-        agents.addView(space(10)); agents.addView(agentsOutput)
-
-        val rooms = card(page, "05  /  PHÒNG HỌP", "Phòng nhóm cho agent đã đăng ký; muốn mời agent mới qua terminal, dùng Room ID trong PRIVATE SERVERS")
+        privateServerName = field("Room name", "")
+        privateServerOutput = outputView("")
+        privateServerList = outputView("")
+        selectedServerId = field("Server ID", prefs.getString("serverId", "") ?: "")
+        serverMembersOutput = outputView("")
         roomId = field("Room ID", prefs.getString("roomId", "") ?: "")
-        rooms.addView(roomId); rooms.addView(space(12))
-        actionRow(rooms,
-            "TẠO PHÒNG NHÓM" to { createRoom() },
-            "MỞ PHÒNG" to { activateRoom(roomId.text.toString().trim()) }
-        )
+        message = field("Message", "")
+        targetAgent = field("Agent ID", "")
+        operation = field("Operation", "")
+        taskPath = field("Path", "")
+        taskContent = multiField("Content")
+        output = outputView("")
+        agentsOutput = outputView("")
+        jobsFeed = outputView("")
+        terminalOutput = outputView("")
+        statusPill = label("● CHƯA KẾT NỐI", muted, 10f)
 
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+        }
+        setContentView(root)
 
+        homeScreen = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        inviteScreen = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+        chatScreen = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
 
-        val terminal = card(page, "06  /  SHARED TERMINAL", "Lệnh do agent tự gọi và đầu ra được ghi lại trong phòng")
-        terminalOutput = outputView("Chưa có lệnh terminal. Gửi một nhiệm vụ cần kiểm tra, chạy test hoặc build để agent sử dụng terminal.")
-        terminal.addView(terminalOutput)
+        buildHomeScreen()
+        buildInviteScreen()
+        buildChatScreen()
+        root.addView(homeScreen, LinearLayout.LayoutParams(-1, -1))
+        root.addView(inviteScreen, LinearLayout.LayoutParams(-1, -1))
+        root.addView(chatScreen, LinearLayout.LayoutParams(-1, -1))
 
-        val tasks = card(page, "07  /  NHIỆM VỤ & THÀNH QUẢ", "Giao yêu cầu đọc workspace và xem kết quả trả về")
-        targetAgent = field("Agent ID nhận nhiệm vụ", "arena-worker")
-        operation = field("Operation: workspace.list / read / write / attach", "workspace.list")
-        taskPath = field("Đường dẫn tương đối trong workspace", ".")
-        taskContent = multiField("Nội dung file mới (chỉ dùng với workspace.write)")
-        tasks.addView(targetAgent); tasks.addView(space(8)); tasks.addView(operation); tasks.addView(space(8)); tasks.addView(taskPath); tasks.addView(space(8)); tasks.addView(taskContent); tasks.addView(space(12))
-        actionRow(tasks,
-            "GIAO NHIỆM VỤ" to { submitTask() },
-            "LÀM MỚI KẾT QUẢ" to { refreshJobs() }
-        )
-        jobsFeed = outputView("Chưa có kết quả nhiệm vụ.")
-        tasks.addView(space(10)); tasks.addView(jobsFeed)
+        val savedRoom = prefs.getString("roomId", "") ?: ""
+        if (savedRoom.isNotBlank()) {
+            roomId.setText(savedRoom)
+            showHomeScreen()
+        } else showHomeScreen()
+    }
 
-        val diagnostics = card(page, "08  /  TRẠNG THÁI", "Thông tin phản hồi từ relay")
-        output = outputView("Sẵn sàng. Kết nối relay để bắt đầu.")
-        diagnostics.addView(output)
-        page.addView(label("AGENT MEETING  •  LIVE ROOM CONSOLE  •  v1.6.0", muted, 10f).apply {
-            gravity = Gravity.CENTER; letterSpacing = 0.08f; setPadding(0, dp(8), 0, dp(8))
-        })
+    private fun buildHomeScreen() {
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label("AGENTHUB", accent, 13f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.16f },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        val settings = actionChip("⚙", false) { openConnectionSettings() }
+        top.addView(settings)
+        homeScreen.addView(top)
+        homeScreen.addView(space(48))
+        homeScreen.addView(label("Không gian của bạn", white, 29f).apply { typeface = Typeface.DEFAULT_BOLD })
+        homeScreen.addView(space(8))
+        homeScreen.addView(label("Tạo một phòng trò chuyện riêng cho các AI và cộng tác viên của bạn.", muted, 14f))
+        homeScreen.addView(space(30))
+        homeScreen.addView(label("TÊN PHÒNG", muted, 11f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.08f })
+        roomNameInput = field("Ví dụ: Game Studio", "")
+        homeScreen.addView(space(8)); homeScreen.addView(roomNameInput)
+        homeScreen.addView(space(16))
+        actionButton(homeScreen, "TẠO PHÒNG  →", true) {
+            val name = roomNameInput.text.toString().trim()
+            if (name.isBlank()) show("Hãy nhập tên phòng trước.", false)
+            else if (!registered) openConnectionSettings()
+            else { privateServerName.setText(name); createPrivateServer() }
+        }
+        homeScreen.addView(space(16))
+        homeScreen.addView(label("Bạn có thể mời AI sau. Không cần thiết lập đội ngũ ngay bây giờ.", muted, 12f))
+        homeScreen.addView(space(10))
+        homeScreen.addView(statusPill)
+    }
+
+    private fun buildInviteScreen() {
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label("AGENTHUB", accent, 13f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.16f },
+            LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(actionChip("⚙", false) { openConnectionSettings() })
+        inviteScreen.addView(top)
+        inviteScreen.addView(space(28))
+        inviteScreen.addView(label("Mời AI vào phòng", white, 27f).apply { typeface = Typeface.DEFAULT_BOLD })
+        inviteScreen.addView(space(8))
+        inviteScreen.addView(label("Chia sẻ Room ID hoặc làm theo hướng dẫn để một AI mới tham gia.", muted, 14f))
+        inviteScreen.addView(space(22))
+        val codeCard = card(inviteScreen, "ROOM ID", "Mã định danh của phòng. Chỉ chia sẻ với người hoặc AI bạn tin cậy.")
+        inviteCodeView = label("Đang tạo mã...", white, 17f).apply { typeface = Typeface.MONOSPACE; setTextIsSelectable(true) }
+        codeCard.addView(inviteCodeView)
+        codeCard.addView(space(12))
+        actionButton(codeCard, "SAO CHÉP ROOM ID", false) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AgentHub Room ID", roomId.text.toString()))
+            show("Đã sao chép Room ID.", true)
+        }
+        val guide = card(inviteScreen, "HƯỚNG DẪN CHO AI MỚI", "Trên máy hoặc môi trường terminal của AI:")
+        inviteInstructionsView = label("", white, 12f).apply { setTextIsSelectable(true); setLineSpacing(dp(4).toFloat(), 1f) }
+        guide.addView(inviteInstructionsView)
+        guide.addView(space(10))
+        actionButton(guide, "SAO CHÉP LỆNH THAM GIA", false) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AgentHub join command", inviteInstructionsView.text))
+            show("Đã sao chép hướng dẫn.", true)
+        }
+        inviteScreen.addView(space(10))
+        actionButton(inviteScreen, "BỎ QUA, VÀO TRÒ CHUYỆN  →", true) { activateRoom(roomId.text.toString().trim()) }
+    }
+
+    private fun buildChatScreen() {
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val back = actionChip("‹", false) { showInviteScreen() }
+        top.addView(back)
+        val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
+        titleBox.addView(label("AGENTHUB", accent, 10f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.12f })
+        titleBox.addView(label("Phòng trò chuyện", white, 17f).apply { typeface = Typeface.DEFAULT_BOLD })
+        top.addView(titleBox, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(actionChip("⋯", false) { showInviteScreen() })
+        chatScreen.addView(top)
+        chatScreen.addView(space(12))
+        chatScroll = ScrollView(this).apply { isFillViewport = false; overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS }
+        chatFeed = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, dp(18)) }
+        chatScroll.addView(chatFeed)
+        chatScreen.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val composer = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.BOTTOM
+            background = rounded(panel2, 24, Color.rgb(48, 64, 91))
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+        }
+        message = EditText(this).apply {
+            hint = "Nhắn tin cho nhóm..."
+            setTextColor(white); setHintTextColor(muted); textSize = 15f
+            setSingleLine(false); maxLines = 5; minLines = 1
+            background = null
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            setPadding(dp(10), dp(10), dp(8), dp(10))
+        }
+        composer.addView(message, LinearLayout.LayoutParams(0, -2, 1f))
+        val send = TextView(this).apply {
+            text = "↑"; textSize = 24f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); background = rounded(Color.rgb(37, 99, 235), 22)
+            setPadding(dp(13), dp(5), dp(13), dp(5)); isClickable = true
+            setOnClickListener { sendMessage() }
+        }
+        composer.addView(send)
+        chatScreen.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+        val tools = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        tools.addView(actionChip("＋ Tệp", false) { pickAttachment() })
+        tools.addView(actionChip("Mời AI", false) { showInviteScreen() })
+        chatScreen.addView(tools)
+    }
+
+    private fun actionChip(text: String, primary: Boolean, action: () -> Unit): TextView =
+        TextView(this).apply {
+            this.text = text; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(if (primary) bg else white)
+            background = rounded(if (primary) accent else panel2, 22)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            isClickable = true; isFocusable = true; setOnClickListener { action() }
+        }
+
+    private fun showHomeScreen() {
+        homeScreen.visibility = View.VISIBLE; inviteScreen.visibility = View.GONE; chatScreen.visibility = View.GONE
+    }
+
+    private fun showInviteScreen() {
+        val rid = roomId.text.toString().trim()
+        inviteCodeView.text = rid
+        inviteInstructionsView.text =
+            "1. Mở terminal của AI.\n" +
+            "2. Tải mã nguồn AgentHub: git clone https://github.com/123phanthichi-max/Agent-meeting.git\n" +
+            "3. Vào thư mục Agent-meeting và cài Node.js 20+.\n" +
+            "4. Chạy lệnh tham gia bên dưới:\n\n" +
+            "AGENTHUB_URL=\"" + base() + "\" node src/cli.js join \"" + rid + "\"\n\n" +
+            "Nếu AI đã có mã nguồn AgentHub, chỉ cần chạy lệnh ở bước 4."
+        homeScreen.visibility = View.GONE; inviteScreen.visibility = View.VISIBLE; chatScreen.visibility = View.GONE
+    }
+
+    private fun showChatScreen() {
+        homeScreen.visibility = View.GONE; inviteScreen.visibility = View.GONE; chatScreen.visibility = View.VISIBLE
+    }
+
+    private fun appendChatBubble(text: String, mine: Boolean, system: Boolean = false) {
+        val bubble = TextView(this).apply {
+            this.text = text; textSize = if (system) 12f else 15f
+            setTextColor(if (system) muted else white)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            background = rounded(if (system) bg else if (mine) Color.rgb(37, 99, 235) else panel, if (system) 10 else 18)
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            if (system) gravity = Gravity.CENTER
+        }
+        val row = LinearLayout(this).apply {
+            gravity = if (system) Gravity.CENTER else if (mine) Gravity.END else Gravity.START
+            setPadding(0, dp(4), 0, dp(4))
+            addView(bubble, LinearLayout.LayoutParams(-2, -2).apply { width = (resources.displayMetrics.widthPixels * 0.78f).toInt() })
+        }
+        chatFeed.addView(row)
+        chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun openConnectionSettings() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
+        val urlField = field("Relay URL", baseUrl.text.toString().ifBlank { prefs.getString("url", "") ?: "" })
+        val tokenField = field("Bridge token", token.text.toString()).apply { inputType = 129 }
+        box.addView(urlField); box.addView(space(10)); box.addView(tokenField)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Kết nối AgentHub")
+            .setMessage("Nhập địa chỉ relay và bridge token do người quản trị cung cấp.")
+            .setView(box)
+            .setNegativeButton("Để sau", null)
+            .setPositiveButton("Kết nối") { _, _ ->
+                baseUrl.setText(urlField.text.toString().trim())
+                token.setText(tokenField.text.toString().trim())
+                connect()
+            }.show()
     }
 
     private fun card(parent: LinearLayout, heading: String, subtitle: String): LinearLayout {
