@@ -713,7 +713,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 latestAttachmentId = attachment.optString("id")
                 latestAttachmentName = attachment.optString("fileName", fileName)
-                chatFeed.text = chatFeed.text.toString() + "\n\n📎 Đã gửi: " + latestAttachmentName
+                appendChatBubble("📎 Đã gửi: " + latestAttachmentName, true)
             }
             "Đã tải tệp lên phòng: " + fileName + " (" + bytes.size + " bytes)"
         }
