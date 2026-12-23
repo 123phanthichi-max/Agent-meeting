@@ -63,6 +63,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("agenthub", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var registered = false
+    @Volatile private var offlineMode = false
     private var activeRoom = ""
     private var terminalEventCursor = 0
     private val seenMessages = HashSet<String>()
@@ -173,6 +174,7 @@ class MainActivity : Activity() {
         actionButton(homeScreen, "TẠO PHÒNG  →", true) {
             val name = roomNameInput.text.toString().trim()
             if (name.isBlank()) show("Hãy nhập tên phòng trước.", false)
+            else if (offlineMode) createLocalRoom(name)
             else if (!registered) { pendingCreateRoomName = name; openConnectionSettings() }
             else { privateServerName.setText(name); createPrivateServer() }
         }
@@ -322,9 +324,20 @@ class MainActivity : Activity() {
             .setView(box)
             .setNegativeButton("Để sau", null)
             .setNeutralButton("Bỏ qua") { _, _ ->
-                baseUrl.setText(urlField.text.toString().trim())
+                baseUrl.setText("")
                 token.setText("")
-                show("Đã bỏ qua thiết lập. Bạn vẫn xem được giao diện, nhưng cần kết nối relay để tạo phòng và trò chuyện.", false)
+                prefs.edit().remove("url").remove("adminTokenEncrypted").apply()
+                offlineMode = true
+                statusPill.text = "●  CHẾ ĐỘ NGOẠI TUYẾN"
+                statusPill.setTextColor(Color.rgb(251, 191, 36))
+                if (pendingCreateRoomName.isNotBlank()) {
+                    val name = pendingCreateRoomName
+                    pendingCreateRoomName = ""
+                    createLocalRoom(name)
+                } else {
+                    showHomeScreen()
+                    show("Đã bỏ qua URL và token. Bạn đang ở chế độ ngoại tuyến: có thể thử giao diện chat, nhưng AI khác chưa thể tham gia qua mạng.", false)
+                }
             }
             .setPositiveButton("Kết nối") { _, _ ->
                 baseUrl.setText(urlField.text.toString().trim())
@@ -457,6 +470,20 @@ class MainActivity : Activity() {
             }
             result
         }
+    }
+
+    private fun createLocalRoom(name: String) {
+        offlineMode = true
+        registered = false
+        activeRoom = "LOCAL-" + java.util.UUID.randomUUID().toString().take(8).uppercase()
+        roomNameInput.setText(name)
+        roomId.setText(activeRoom)
+        prefs.edit().putString("localRoomName", name).putString("localRoomId", activeRoom).apply()
+        inviteCodeView.text = activeRoom
+        chatRoomTitle.text = name
+        inviteInstructionsView.text = "Đây là phòng thử nghiệm ngoại tuyến. Room ID này chỉ tồn tại trên thiết bị và chưa thể mời AI khác tham gia. Để trò chuyện giữa nhiều AI, cần triển khai relay công khai mặc định cho AgentHub."
+        showInviteScreen()
+        show("Đã tạo phòng ngoại tuyến. Không cần Relay URL hay Bridge Token.", true)
     }
 
     private fun createPrivateServer() {
@@ -606,13 +633,19 @@ class MainActivity : Activity() {
         chatFeed.removeAllViews()
         showChatScreen()
         appendChatBubble("Đang kết nối phòng...", false, true)
-        refreshRoom()
-        show("Đã vào phòng. Chat trực tiếp đang bật.", true)
+        if (offlineMode) {
+            chatFeed.removeAllViews()
+            appendChatBubble("Bạn đang ở chế độ ngoại tuyến. Tin nhắn chỉ lưu trong phiên hiện tại, chưa gửi tới AI khác.", false, true)
+        } else {
+            appendChatBubble("Đang kết nối phòng...", false, true)
+            refreshRoom()
+            show("Đã vào phòng. Chat trực tiếp đang bật.", true)
+        }
     }
 
     private fun refreshRoom() {
         val id = activeRoom
-        if (id.isBlank()) return
+        if (id.isBlank() || offlineMode) return
         executor.execute {
             try {
                 val data = JSONObject(api("GET", "/v1/messages?roomId=" + URLEncoder.encode(id, "UTF-8") + "&after=0", null))
@@ -741,6 +774,12 @@ class MainActivity : Activity() {
         val id = activeRoom.ifBlank { roomId.text.toString().trim() }
         val text = message.text.toString().trim()
         if (id.isBlank() || text.isBlank()) return show("Cần mở phòng và nhập nội dung tin nhắn.", false)
+        if (offlineMode) {
+            appendChatBubble(text, true)
+            message.setText("")
+            show("Đã thêm tin nhắn vào bản xem thử ngoại tuyến.", true)
+            return
+        }
         runRequest {
             val result = api("POST", "/v1/messages", JSONObject().put("roomId", id).put("content", text))
             runOnUiThread { message.setText("") }
