@@ -20,12 +20,16 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout exact triggering commit
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-      - name: Verify checked-out commit
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Download source at exact triggering commit
+        run: |
+          curl --fail --location --retry 3 \
+            "https://codeload.github.com/123phanthichi-max/Agent-meeting/zip/$GITHUB_SHA" \
+            --output source.zip
+          unzip -q source.zip -d source
+          SOURCE_DIR="$(find source -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$SOURCE_DIR"
+          cp -a "$SOURCE_DIR"/. .
+          test -f app/src/main/java/com/agenthub/mobile/MainActivity.kt
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
