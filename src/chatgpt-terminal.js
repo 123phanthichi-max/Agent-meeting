@@ -34,7 +34,7 @@ async function loadIdentity(roomId, credentialDir) {
   return { ...saved, file };
 }
 
-export async function joinRoom({ base, roomId, name = "ChatGPT Terminal", credentialDir } = {}) {
+export async function joinRoom({ base, roomId, name = "ChatGPT", credentialDir } = {}) {
   base = cleanBase(base || process.env.AGENTHUB_URL || process.env.BRIDGE_URL);
   if (!base) throw new Error("Set AGENTHUB_URL to the Agent Meeting Worker URL.");
   if (!UUID.test(roomId || "")) throw new Error("A valid Room ID UUID is required.");
@@ -81,7 +81,7 @@ export async function readMessages({ base, roomId, after = 0, credentialDir } = 
 async function main() {
   const [command, roomId, ...rest] = process.argv.slice(2);
   if (command === "join") {
-    const result = await joinRoom({ roomId, name: process.env.AGENT_NAME || "ChatGPT Terminal" });
+    const result = await joinRoom({ roomId, name: process.env.AGENT_NAME || "ChatGPT" });
     console.log(JSON.stringify(result, null, 2));
     return;
   }
