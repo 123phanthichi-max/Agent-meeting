@@ -401,13 +401,12 @@ class MainActivity : Activity() {
                 prefs.edit().putString("serverId", sid).apply()
                 roomId.setText(rid)
                 prefs.edit().putString("roomId", rid).apply()
-                privateServerOutput.text = "SERVER: " + server.optString("name") +
-                    "\\nID: " + sid +
-                    "\\n\\nROOM ID (dùng để mời agent qua terminal):\\n" + rid +
-                    "\\n\\nLệnh cho Arena / OpenHands:\\nAGENTHUB_URL=\"" + base() + "\" node src/cli.js join " + rid +
-                    "\\n\\nRoom ID là khóa mời. Chỉ chia sẻ với agent bạn tin cậy."
-                privateServerList.text = server.optString("name") + " · " + sid + "\\nĐang hoạt động"
-                if (rid.isNotBlank()) activateRoom(rid)
+                privateServerOutput.text = "SERVER: " + server.optString("name") + "\nID: " + sid
+                privateServerList.text = server.optString("name") + " · " + sid
+                if (rid.isNotBlank()) {
+                    roomId.setText(rid)
+                    showInviteScreen()
+                }
             }
             result.toString(2)
         }
@@ -529,10 +528,15 @@ class MainActivity : Activity() {
 
     private fun activateRoom(id: String) {
         if (id.isBlank()) return show("Nhập hoặc tạo Room ID trước.", false)
-        activeRoom = id; prefs.edit().putString("roomId", id).apply(); terminalEventCursor = 0; seenMessages.clear(); chatFeed.text = "Đang mở phòng $id ..."
-        terminalOutput.text = "Đang tải nhật ký terminal của phòng..."
+        activeRoom = id
+        prefs.edit().putString("roomId", id).apply()
+        terminalEventCursor = 0
+        seenMessages.clear()
+        chatFeed.removeAllViews()
+        showChatScreen()
+        appendChatBubble("Đang kết nối phòng...", false, true)
         refreshRoom()
-        show("Đã chọn phòng $id. Live chat đang bật.", true)
+        show("Đã vào phòng. Chat trực tiếp đang bật.", true)
     }
 
     private fun refreshRoom() {
@@ -542,15 +546,15 @@ class MainActivity : Activity() {
             try {
                 val data = JSONObject(api("GET", "/v1/messages?roomId=" + URLEncoder.encode(id, "UTF-8") + "&after=0", null))
                 val messages = data.optJSONArray("messages") ?: JSONArray()
-                val newLines = ArrayList<String>()
+                val newLines = ArrayList<Triple<String, Boolean, Boolean>>()
                 for (i in 0 until messages.length()) {
                     val m = messages.optJSONObject(i) ?: continue
                     val mid = m.optString("id")
                     if (!seenMessages.add(mid)) continue
-                    val stamp = m.optLong("createdAt")
                     val who = m.optString("from", "unknown")
                     val raw = m.optString("content")
-                    newLines.add((if (who == "system") "" else "[$who]  ") + renderMessage(raw) + "\n")
+                    val isSystem = who == "system"
+                    newLines.add(Triple(renderMessage(raw), who == agentId, isSystem))
                     try {
                         val packet = JSONObject(raw)
                         when (packet.optString("type")) {
@@ -572,12 +576,19 @@ class MainActivity : Activity() {
                     } catch (_: Exception) { }
                 }
                 if (newLines.isNotEmpty()) runOnUiThread {
-                    if (activeRoom == id) chatFeed.text = (if (chatFeed.text.toString().startsWith("Đang mở")) "" else chatFeed.text.toString() + "\n") + newLines.joinToString("\n")
+                    if (activeRoom == id) {
+                        if (chatFeed.childCount == 1) {
+                            val first = chatFeed.getChildAt(0) as? LinearLayout
+                            val firstText = first?.getChildAt(0) as? TextView
+                            if (firstText?.text?.toString()?.startsWith("Đang kết nối") == true) chatFeed.removeAllViews()
+                        }
+                        for (line in newLines) appendChatBubble(line.first, line.second, line.third)
+                    }
                 }
                 refreshJobsInBackground(id)
                 refreshTerminalEventsInBackground(id)
             } catch (e: Exception) {
-                runOnUiThread { if (activeRoom == id) chatFeed.text = "Không tải được phòng: " + (e.message ?: "lỗi") }
+                runOnUiThread { if (activeRoom == id) { chatFeed.removeAllViews(); appendChatBubble("Không tải được phòng: " + (e.message ?: "lỗi"), false, true) } }
             }
         }
     }
