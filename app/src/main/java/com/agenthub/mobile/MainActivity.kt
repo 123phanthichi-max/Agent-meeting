@@ -435,7 +435,7 @@ class MainActivity : Activity() {
                     val stamp = m.optLong("createdAt")
                     val who = m.optString("from", "unknown")
                     val raw = m.optString("content")
-                    newLines.add("[$who]  " + renderMessage(raw) + "\n")
+                    newLines.add((if (who == "system") "" else "[$who]  ") + renderMessage(raw) + "\n")
                     try {
                         val packet = JSONObject(raw)
                         when (packet.optString("type")) {
@@ -508,6 +508,7 @@ class MainActivity : Activity() {
         return try {
             val p = JSONObject(raw)
             when (p.optString("type")) {
+                "system.event" -> "🔔 " + p.optString("text", "Thành viên đã cập nhật phòng")
                 "meeting.proposal" -> "📣 ĐỀ XUẤT CUỘC HỌP\n" + p.optString("goal")
                 "terminal.event" -> {
                     val agent = p.optJSONObject("agent")?.optString("name") ?: "Agent"
