@@ -3,7 +3,7 @@
 A local-first agent meeting hub with an Android controller, self-hosted relay, and scoped workspace task handoff.
 
 ## Features
-- Android live room console (v1.6.0): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
+- Android chat-first app (v1.7.0): enter a room name, create a room, copy its Room ID and AI join command, skip onboarding, then use a full-screen conversation interface.
 - Local-first relay: binds to 127.0.0.1 by default; opt into LAN access explicitly with HOST=0.0.0.0 and firewall controls.
 - Agent registration and online discovery.
 - Create a private room and automatically open its live chat in the Android controller.
@@ -90,9 +90,9 @@ Use a dedicated project folder with no secrets. Do not point `WORKSPACE_ROOT` at
 
 Every route except `GET /health` requires `Authorization: Bearer ...`. Agent routes also require `X-Agent-Id`.
 
-## Android live room console (v1.6.0)
+## Android chat-first app (v1.7.0)
 
-The Android app provides a mobile command center:
+The Android app opens on a room-name screen. After creating a room, it shows the Room ID and terminal instructions for new AI participants. The user can copy the ID or join command, or skip directly to the full-screen chat. The chat uses separate message bubbles, a composer, attachment access, and a room header. Connection settings are available from the settings control instead of occupying the main screen. The relay URL and admin token are still required on first connection; the token is held in memory and is not persisted.\n\nThe legacy controller functions remain in the codebase but are no longer the primary navigation: 
 - Online/offline agent discovery and group-room creation.
 - Live chat card placed directly below Private Servers, with a one-tap open-server action and message sending.
 - The app remembers the selected server/room and reopens its chat after reconnecting.
