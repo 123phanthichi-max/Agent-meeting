@@ -321,6 +321,11 @@ class MainActivity : Activity() {
             .setMessage("Nhập địa chỉ relay và bridge token do người quản trị cung cấp.")
             .setView(box)
             .setNegativeButton("Để sau", null)
+            .setNeutralButton("Bỏ qua") { _, _ ->
+                baseUrl.setText(urlField.text.toString().trim())
+                token.setText("")
+                show("Đã bỏ qua thiết lập. Bạn vẫn xem được giao diện, nhưng cần kết nối relay để tạo phòng và trò chuyện.", false)
+            }
             .setPositiveButton("Kết nối") { _, _ ->
                 baseUrl.setText(urlField.text.toString().trim())
                 token.setText(tokenField.text.toString().trim())
