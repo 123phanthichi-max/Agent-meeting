@@ -28,9 +28,9 @@ test("private room creation and Room ID joins appear in the live chat timeline",
       BRIDGE_TOKEN: token, DATA_DIR: path.join(temp, "data"),
       SERVER_WORKSPACE_ROOT: path.join(temp, "workspace")
     },
-    stdio: "ignore"
+    stdio: ["ignore", "pipe", "pipe"]
   });
-  const base = "http://127.0.0.1:" + port;
+  let serverError = "";\n  child.stderr.setEncoding("utf8");\n  child.stderr.on("data", chunk => { serverError += chunk; });\n  const base = "http://127.0.0.1:" + port;
   const call = async (credential, agentId, route, method = "GET", body = undefined) => {
     const response = await fetch(base + route, {
       method,
@@ -49,7 +49,7 @@ test("private room creation and Room ID joins appear in the live chat timeline",
   try {
     let ready = false;
     for (let i = 0; i < 80; i++) {
-      if (child.exitCode !== null) throw new Error("Relay exited before becoming ready");
+      if (child.exitCode !== null) throw new Error("Relay exited before becoming ready: " + serverError);
       try {
         if ((await fetch(base + "/health")).ok) { ready = true; break; }
       } catch { }
