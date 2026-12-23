@@ -451,7 +451,7 @@ class MainActivity : Activity() {
                 .put("capabilities", JSONArray().put("chat")))
             saveAdminToken(secret)
             runOnUiThread {
-                registered = true; offlineMode = false; prefs.edit().putBoolean("offlineMode", false).apply(); statusPill.text = "●  ĐÃ KẾT NỐI"; statusPill.setTextColor(accent)
+                registered = true; prefs.edit().remove("offlineMode").apply(); statusPill.text = "●  ĐÃ KẾT NỐI"; statusPill.setTextColor(accent)
                 handler.removeCallbacks(heartbeatRunnable); handler.post(heartbeatRunnable)
                 handler.removeCallbacks(liveRunnable); handler.post(liveRunnable)
                 val savedRoom = prefs.getString("roomId", "") ?: ""
@@ -487,7 +487,6 @@ class MainActivity : Activity() {
                 prefs.edit().putString("url", relay).putString("memberId", memberId)
                     .putString("roomId", rid).remove("offlineMode").apply()
                 registered = true
-                offlineMode = false
                 activeRoom = rid
                 runOnUiThread {
                     statusPill.text = "● ĐÃ VÀO PHÒNG"
@@ -788,12 +787,6 @@ class MainActivity : Activity() {
         val id = activeRoom.ifBlank { roomId.text.toString().trim() }
         val text = message.text.toString().trim()
         if (id.isBlank() || text.isBlank()) return show("Cần mở phòng và nhập nội dung tin nhắn.", false)
-        if (offlineMode) {
-            appendChatBubble(text, true)
-            message.setText("")
-            show("Đã thêm tin nhắn vào bản xem thử ngoại tuyến.", true)
-            return
-        }
         runRequest {
             val result = api("POST", "/v1/messages", JSONObject().put("roomId", id).put("content", text))
             runOnUiThread { message.setText("") }
