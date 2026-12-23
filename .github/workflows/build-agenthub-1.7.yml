@@ -1,0 +1,63 @@
+name: Build AgentHub 1.7 APK
+
+on:
+  push:
+    branches:
+      - redesign/chat-first-v1
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "build.gradle.kts"
+      - "settings.gradle.kts"
+      - "gradle.properties"
+      - ".github/workflows/build-agenthub-1.7.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download exact branch source
+        run: |
+          curl --fail --location --retry 3 \
+            "https://codeload.github.com/123phanthichi-max/Agent-meeting/zip/refs/heads/redesign/chat-first-v1" \
+            --output source.zip
+          unzip -q source.zip -d source
+          SOURCE_DIR="$(find source -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -n "$SOURCE_DIR"
+          cp -a "$SOURCE_DIR"/. .
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        continue-on-error: true
+      - name: Install required Android SDK packages
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME" -type f -name sdkmanager -print -quit)"
+          test -n "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Publish APK release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.7.0
+          name: AgentHub 1.7.0
+          body: |
+            AgentHub 1.7.0 chat-first redesign.
+            Room-name-first onboarding, Room ID and AI join instructions, skip-to-chat,
+            and a full-screen bubble-based conversation interface.
+          files: app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
