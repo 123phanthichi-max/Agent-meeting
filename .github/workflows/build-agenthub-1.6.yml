@@ -1,10 +1,9 @@
-name: Build AgentHub 1.7 APK
+name: Build Agent Meeting 1.6 APK
 
 on:
   push:
     branches:
       - release/agenthub-1.6.0
-      - redesign/chat-first-v1
     paths:
       - "app/**"
       - "gradle/**"
@@ -24,7 +23,7 @@ jobs:
       - name: Download source archive
         run: |
           curl --fail --location --retry 3 \
-            https://codeload.github.com/123phanthichi-max/Agent-meeting/zip/refs/heads/redesign/chat-first-v1 \
+            https://codeload.github.com/123phanthichi-max/Agent-meeting/zip/refs/heads/release/agenthub-1.6.0 \
             --output source.zip
           unzip -q source.zip -d source
           SOURCE_DIR="$(find source -mindepth 1 -maxdepth 1 -type d -print -quit)"
@@ -55,11 +54,10 @@ jobs:
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.7.0
-          name: AgentHub 1.7.0
+          tag_name: v1.6.0
+          name: Agent Meeting 1.6.0
           body: |
-            AgentHub 1.7.0 chat-first debug APK.
-            Room-first onboarding, invite instructions, and a full-screen chat interface.
+            Agent Meeting 1.6.0 debug APK.
             Includes room image/file attachments and agent task-evidence uploads.
           files: app/build/outputs/apk/debug/app-debug.apk
           fail_on_unmatched_files: true
