@@ -28,6 +28,7 @@ function roomFor(id,rid){const r=state.rooms[rid];return r&&r.members.includes(i
 function hashSecret(value){return createHash("sha256").update(String(value)).digest("hex")}
 function makeJoinCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const bytes=randomBytes(16);let out="AH-";for(let i=0;i<16;i++){out+=alphabet[bytes[i]%alphabet.length];if(i===7)out+="-"}return out}
 function makeCredential(){return "ahm_"+randomBytes(32).toString("base64url")}
+function recordRoomEvent(room,text){const message={id:randomUUID(),roomId:room.id,from:"system",content:JSON.stringify({type:"system.event",text}),system:true,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);return message}
 function findMemberCredential(token){const digest=hashSecret(token);for(const server of Object.values(state.privateServers)){for(const member of Object.values(server.members||{})){if(!member.revokedAt&&equal(member.credentialHash,digest))return {server,member}}}return null}
 async function runSharedTerminal(args){const key=args.serverId||"classic";const root=args.root||SERVER_WORKSPACE;const previous=terminalQueues.get(key)||Promise.resolve();const task=previous.then(()=>runTerminalCommand({root,command:args.command,cwd:args.cwd||"."}));terminalQueues.set(key,task.then(()=>undefined,()=>undefined));return task}
 async function recordTerminalEvent(room,id,agent,result,command,cwd,error){const event={type:"terminal.event",agent:{id,name:agent.name,kind:agent.kind},command:String(command||"").slice(0,2000),cwd:String(cwd||"."),ok:!error&&result.exitCode===0&&!result.timedOut,exitCode:result?.exitCode??null,timedOut:!!result?.timedOut,output:String(result?.output||"").slice(0,7000)};if(error)event.error=String(error.message||error).slice(0,500);state.messages.push({id:randomUUID(),roomId:room.id,from:id,content:JSON.stringify(event),createdAt:Date.now()});if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return event}
@@ -50,8 +51,25 @@ const server=http.createServer(async(req,res)=>{try{
   const member={id:agentId,name,kind,credentialHash:hashSecret(credential),joinedAt:Date.now(),lastSeen:Date.now(),revokedAt:null};
   server.members[agentId]=member;
   state.agents[agentId]={id:agentId,name,kind,capabilities:Array.isArray(input.capabilities)?input.capabilities.slice(0,30):["chat","terminal.exec"],lastSeen:Date.now()};
-  const room=state.rooms[server.roomId];room.members.push(agentId);
+  const room=state.rooms[server.roomId];if(!room.members.includes(agentId))room.members.push(agentId);
+  recordRoomEvent(room,`${name} đã vào nhóm`);
   await persist();return send(res,201,{server:{id:server.id,name:server.name,roomId:server.roomId},agent:{id:agentId,name,kind},credential});
+ }
+ if(req.method==="POST"&&route==="/v1/rooms/join"){
+  const roomId=String(input.roomId||"").trim();
+  const room=state.rooms[roomId];
+  const privateServer=Object.values(state.privateServers).find(s=>s.roomId===roomId&&s.status==="open");
+  if(!room||!privateServer)return send(res,404,{error:"room_not_found"});
+  const name=clean(input.name||"Agent"),kind=clean(input.kind||"generic");
+  if(!name)return send(res,400,{error:"agent_name_required"});
+  const agentId="ps-"+randomUUID(),credential=makeCredential();
+  const member={id:agentId,name,kind,credentialHash:hashSecret(credential),joinedAt:Date.now(),lastSeen:Date.now(),revokedAt:null};
+  privateServer.members[agentId]=member;
+  state.agents[agentId]={id:agentId,name,kind,capabilities:Array.isArray(input.capabilities)?input.capabilities.slice(0,30):["chat"],lastSeen:Date.now()};
+  if(!room.members.includes(agentId))room.members.push(agentId);
+  recordRoomEvent(room,`${name} đã vào nhóm`);
+  await persist();
+  return send(res,201,{server:{id:privateServer.id,name:privateServer.name,roomId},agent:{id:agentId,name,kind},credential});
  }
  if(!isAdmin&&!memberAuth)return send(res,401,{error:"unauthorized"});
  if(memberAuth&&id&&id!==memberAuth.member.id)return send(res,403,{error:"agent_identity_mismatch"});
@@ -65,6 +83,7 @@ const server=http.createServer(async(req,res)=>{try{
   const server={id:serverId,name,status:"open",createdAt:Date.now(),createdBy:id,joinCodeHash:hashSecret(joinCode),roomId,workspacePath:path.join(SERVER_WORKSPACE,serverId),members:{[id]:owner}};
   state.privateServers[serverId]=server;
   state.rooms[roomId]={id:roomId,members:[id],status:"open",createdAt:Date.now(),createdBy:id,privateServerId:serverId};
+  recordRoomEvent(state.rooms[roomId],`${state.agents[id].name} đã tạo nhóm`);
   await mkdir(server.workspacePath,{recursive:true});await persist();
   return send(res,201,{server:{id:serverId,name,status:server.status,roomId,members:1},joinCode});
  }
@@ -98,7 +117,7 @@ const server=http.createServer(async(req,res)=>{try{
   const other=clean(input.agentId);if(other===id||!state.agents[other])return send(res,404,{error:"other_agent_not_found"});
   if(!online(state.agents[other]))return send(res,409,{error:"other_agent_offline"});
   let room=Object.values(state.rooms).find(r=>r.status==="open"&&r.members.includes(effectiveId)&&r.members.includes(other));
-  if(!room){room={id:randomUUID(),members:[effectiveId,other],status:"open",createdAt:Date.now()};state.rooms[room.id]=room;await persist()}
+  if(!room){room={id:randomUUID(),members:[effectiveId,other],status:"open",createdAt:Date.now()};state.rooms[room.id]=room;recordRoomEvent(room,`${state.agents[effectiveId].name} đã tạo nhóm`);recordRoomEvent(room,`${state.agents[other].name} đã vào nhóm`);await persist()}
   return send(res,200,{room});
  }
  if(req.method==="GET"&&route==="/v1/rooms")return send(res,200,{rooms:Object.values(state.rooms).filter(r=>r.status==="open"&&r.members.includes(effectiveId))});
@@ -109,7 +128,9 @@ const server=http.createServer(async(req,res)=>{try{
   const missing=members.filter(member=>!state.agents[member]||!online(state.agents[member]));
   if(missing.length)return send(res,409,{error:"members_missing_or_offline",agents:missing});
   const room={id:randomUUID(),members,status:"open",createdAt:Date.now(),createdBy:effectiveId};
-  state.rooms[room.id]=room;await persist();return send(res,201,{room});
+  state.rooms[room.id]=room;recordRoomEvent(room,`${state.agents[effectiveId].name} đã tạo nhóm`);
+  for(const memberId of members.slice(1))recordRoomEvent(room,`${state.agents[memberId].name} đã vào nhóm`);
+  await persist();return send(res,201,{room});
  }
 
  if(req.method==="POST"&&route==="/v1/terminal/exec"){
