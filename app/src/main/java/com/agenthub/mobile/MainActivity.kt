@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         connection.addView(baseUrl); connection.addView(space(10)); connection.addView(token); connection.addView(space(14))
         actionButton(connection, "KẾT NỐI & ĐĂNG KÝ", true) { connect() }
 
-        val privateServers = card(page, "02  /  PRIVATE SERVERS", "Tạo khu riêng, lấy Room ID để AI tham gia từ terminal")
+        val privateServers = card(page, "02  /  PRIVATE SERVERS", "Tạo phòng, sinh Room ID và tự mở khung chat. AI có thể tham gia từ terminal.")
         privateServerName = field("Tên server, ví dụ Game Studio", "Private Server")
         privateServers.addView(privateServerName); privateServers.addView(space(10))
         actionButton(privateServers, "TẠO PRIVATE SERVER & ROOM ID", true) { createPrivateServer() }
