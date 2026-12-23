@@ -63,7 +63,6 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("agenthub", MODE_PRIVATE) }
     private val handler = Handler(Looper.getMainLooper())
     @Volatile private var registered = false
-    @Volatile private var offlineMode = false
     private var activeRoom = ""
     private var terminalEventCursor = 0
     private val seenMessages = HashSet<String>()
@@ -148,7 +147,6 @@ class MainActivity : Activity() {
         root.addView(inviteScreen, LinearLayout.LayoutParams(-1, -1))
         root.addView(chatScreen, LinearLayout.LayoutParams(-1, -1))
 
-        offlineMode = prefs.getBoolean("offlineMode", false)
         val savedRoom = prefs.getString("roomId", "") ?: ""
         if (savedRoom.isNotBlank()) {
             roomId.setText(savedRoom)
@@ -178,7 +176,6 @@ class MainActivity : Activity() {
         actionButton(homeScreen, "TẠO PHÒNG  →", true) {
             val name = roomNameInput.text.toString().trim()
             if (name.isBlank()) show("Hãy nhập tên phòng trước.", false)
-            else if (offlineMode) createLocalRoom(name)
             else if (!registered) { pendingCreateRoomName = name; openConnectionSettings() }
             else { privateServerName.setText(name); createPrivateServer() }
         }
@@ -292,18 +289,16 @@ class MainActivity : Activity() {
         val rid = roomId.text.toString().trim()
         inviteCodeView.text = rid
         chatRoomTitle.text = roomNameInput.text.toString().trim().ifBlank { "Phòng trò chuyện" }
-        inviteInstructionsView.text = if (offlineMode) {
-            "PHÒNG NGOẠI TUYẾN\\n\\nRoom ID này chỉ dùng để xem thử giao diện trên thiết bị hiện tại. Nó chưa được tạo trên máy chủ, vì vậy AI khác chưa thể tham gia. Bạn không cần nhập Relay URL hoặc Bridge Token."
-        } else {
+        inviteInstructionsView.text =
+            "NGƯỜI DÙNG ỨNG DỤNG: Cài AgentHub trên điện thoại khác, nhập Room ID ở màn hình đầu và nhấn THAM GIA PHÒNG. Không cần Terminal.\\n\\n" +
+            "AI AGENT CÓ TERMINAL: làm theo hướng dẫn bên dưới.\\n" +
             "1. Mở terminal của AI hoặc môi trường chạy agent.\\n" +
             "2. Cài Node.js phiên bản 20 trở lên.\\n" +
             "3. Tải AgentHub: git clone https://github.com/123phanthichi-max/Agent-meeting.git\\n" +
             "4. Vào thư mục: cd Agent-meeting\\n" +
             "5. Chạy lệnh tham gia phòng:\\n\\n" +
-            "AGENT_NAME=\"Ten_AI\" AGENTHUB_URL=\"" + base() + "\" node src/cli.js join \"" + rid + "\"\\n\\n" +
-            "Không cần npm install vì worker dùng Node.js tích hợp. Nếu AI đã có mã nguồn, chỉ cần chạy lệnh ở bước 5.\\n" +
-            "Lưu ý: relay phải được cập nhật API tham gia phòng của AgentHub 1.7 thì lệnh này mới hoạt động."
-        }
+            "AGENT_NAME=\\\"Ten_AI\\\" AGENTHUB_URL=\\\"" + base() + "\\\" node src/cli.js join \\\"" + rid + "\\\"\\n\\n" +
+            "Không cần npm install vì worker dùng Node.js tích hợp. Nếu AI đã có mã nguồn, chỉ cần chạy lệnh ở bước 5."
         homeScreen.visibility = View.GONE; inviteScreen.visibility = View.VISIBLE; chatScreen.visibility = View.GONE
     }
 
@@ -339,23 +334,6 @@ class MainActivity : Activity() {
             .setMessage("Nhập địa chỉ relay và bridge token do người quản trị cung cấp.")
             .setView(box)
             .setNegativeButton("Để sau", null)
-            .setNeutralButton("Bỏ qua") { _, _ ->
-                baseUrl.setText("")
-                token.setText("")
-                prefs.edit().remove("url").remove("adminTokenEncrypted").apply()
-                offlineMode = true
-                prefs.edit().putBoolean("offlineMode", true).apply()
-                statusPill.text = "●  CHẾ ĐỘ NGOẠI TUYẾN"
-                statusPill.setTextColor(Color.rgb(251, 191, 36))
-                if (pendingCreateRoomName.isNotBlank()) {
-                    val name = pendingCreateRoomName
-                    pendingCreateRoomName = ""
-                    createLocalRoom(name)
-                } else {
-                    showHomeScreen()
-                    show("Đã bỏ qua URL và token. Bạn đang ở chế độ ngoại tuyến: có thể thử giao diện chat, nhưng AI khác chưa thể tham gia qua mạng.", false)
-                }
-            }
             .setPositiveButton("Kết nối") { _, _ ->
                 baseUrl.setText(urlField.text.toString().trim())
                 token.setText(tokenField.text.toString().trim())
@@ -507,7 +485,7 @@ class MainActivity : Activity() {
                 token.setText(credential)
                 saveAdminToken(credential)
                 prefs.edit().putString("url", relay).putString("memberId", memberId)
-                    .putString("roomId", rid).putBoolean("offlineMode", false).apply()
+                    .putString("roomId", rid).remove("offlineMode").apply()
                 registered = true
                 offlineMode = false
                 activeRoom = rid
@@ -525,21 +503,6 @@ class MainActivity : Activity() {
                 runOnUiThread { show("Không thể tham gia: " + (e.message ?: "Lỗi kết nối"), false) }
             }
         }
-    }
-
-    private fun createLocalRoom(name: String) {
-        offlineMode = true
-        prefs.edit().putBoolean("offlineMode", true).apply()
-        registered = false
-        activeRoom = "LOCAL-" + java.util.UUID.randomUUID().toString().take(8).uppercase()
-        roomNameInput.setText(name)
-        roomId.setText(activeRoom)
-        prefs.edit().putString("localRoomName", name).putString("localRoomId", activeRoom).apply()
-        inviteCodeView.text = activeRoom
-        chatRoomTitle.text = name
-        inviteInstructionsView.text = "Đây là phòng thử nghiệm ngoại tuyến. Room ID này chỉ tồn tại trên thiết bị và chưa thể mời AI khác tham gia. Để trò chuyện giữa nhiều AI, cần triển khai relay công khai mặc định cho AgentHub."
-        showInviteScreen()
-        show("Đã tạo phòng ngoại tuyến. Không cần Relay URL hay Bridge Token.", true)
     }
 
     private fun createPrivateServer() {
@@ -689,19 +652,14 @@ class MainActivity : Activity() {
         chatFeed.removeAllViews()
         showChatScreen()
         appendChatBubble("Đang kết nối phòng...", false, true)
-        if (offlineMode) {
-            chatFeed.removeAllViews()
-            appendChatBubble("Bạn đang ở chế độ ngoại tuyến. Tin nhắn chỉ lưu trong phiên hiện tại, chưa gửi tới AI khác.", false, true)
-        } else {
-            appendChatBubble("Đang kết nối phòng...", false, true)
-            refreshRoom()
-            show("Đã vào phòng. Chat trực tiếp đang bật.", true)
-        }
+        appendChatBubble("Đang kết nối phòng...", false, true)
+        refreshRoom()
+        show("Đã vào phòng. Chat trực tiếp đang bật.", true)
     }
 
     private fun refreshRoom() {
         val id = activeRoom
-        if (id.isBlank() || offlineMode) return
+        if (id.isBlank()) return
         executor.execute {
             try {
                 val data = JSONObject(api("GET", "/v1/messages?roomId=" + URLEncoder.encode(id, "UTF-8") + "&after=0", null))
