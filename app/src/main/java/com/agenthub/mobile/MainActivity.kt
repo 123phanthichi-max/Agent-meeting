@@ -6,6 +6,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.graphics.Color
 import android.graphics.Typeface
@@ -24,6 +26,11 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
@@ -103,7 +110,7 @@ class MainActivity : Activity() {
 
         // Hidden compatibility fields keep the existing relay/API layer intact.
         baseUrl = field("Relay URL", prefs.getString("url", "") ?: "")
-        token = field("Bridge token", "").apply { inputType = 129 }
+        token = field("Bridge token", loadAdminToken()).apply { inputType = 129 }
         privateServerName = field("Room name", "")
         privateServerOutput = outputView("")
         privateServerList = outputView("")
@@ -144,6 +151,7 @@ class MainActivity : Activity() {
             roomId.setText(savedRoom)
             showHomeScreen()
         } else showHomeScreen()
+        if (baseUrl.text.toString().isNotBlank() && token.text.toString().isNotBlank()) connect()
     }
 
     private fun buildHomeScreen() {
@@ -306,7 +314,7 @@ class MainActivity : Activity() {
     private fun openConnectionSettings() {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
         val urlField = field("Relay URL", baseUrl.text.toString().ifBlank { prefs.getString("url", "") ?: "" })
-        val tokenField = field("Bridge token", token.text.toString()).apply { inputType = 129 }
+        val tokenField = field("Bridge token", token.text.toString().ifBlank { loadAdminToken() }).apply { inputType = 129 }
         box.addView(urlField); box.addView(space(10)); box.addView(tokenField)
         android.app.AlertDialog.Builder(this)
             .setTitle("Kết nối AgentHub")
@@ -375,6 +383,51 @@ class MainActivity : Activity() {
     private fun base(): String = baseUrl.text.toString().trim().trimEnd('/')
     private fun authToken(): String = token.text.toString().trim()
 
+    private fun adminTokenKey(): SecretKey {
+        val alias = "agenthub_admin_token_key"
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = store.getKey(alias, null) as? SecretKey
+        if (existing != null) return existing
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        generator.init(spec)
+        return generator.generateKey()
+    }
+
+    private fun saveAdminToken(value: String) {
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, adminTokenKey())
+            val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+            val packed = cipher.iv + encrypted
+            prefs.edit().putString("adminTokenEncrypted", Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
+        } catch (_: Exception) {
+            // Keep the token in memory for this session if secure persistence is unavailable.
+        }
+    }
+
+    private fun loadAdminToken(): String {
+        return try {
+            val encoded = prefs.getString("adminTokenEncrypted", "") ?: ""
+            if (encoded.isBlank()) return ""
+            val packed = Base64.decode(encoded, Base64.NO_WRAP)
+            if (packed.size <= 12) return ""
+            val iv = packed.copyOfRange(0, 12)
+            val encrypted = packed.copyOfRange(12, packed.size)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, adminTokenKey(), GCMParameterSpec(128, iv))
+            String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     private fun connect() {
         val url = base(); val secret = authToken()
         if (url.isBlank() || secret.length < 24) return show("Cần URL relay và token tối thiểu 24 ký tự.", false)
@@ -383,6 +436,7 @@ class MainActivity : Activity() {
             val result = api("POST", "/v1/agents/register", JSONObject()
                 .put("id", agentId).put("name", "AgentHub Mobile").put("kind", "mobile-controller")
                 .put("capabilities", JSONArray().put("chat")))
+            saveAdminToken(secret)
             runOnUiThread {
                 registered = true; statusPill.text = "●  ĐÃ KẾT NỐI"; statusPill.setTextColor(accent)
                 handler.removeCallbacks(heartbeatRunnable); handler.post(heartbeatRunnable)
