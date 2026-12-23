@@ -93,6 +93,8 @@ class MainActivity : Activity() {
     private lateinit var inviteCodeView: TextView
     private lateinit var inviteInstructionsView: TextView
     private lateinit var chatScroll: ScrollView
+    private lateinit var chatRoomTitle: TextView
+    private var pendingCreateRoomName = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -163,7 +165,7 @@ class MainActivity : Activity() {
         actionButton(homeScreen, "TẠO PHÒNG  →", true) {
             val name = roomNameInput.text.toString().trim()
             if (name.isBlank()) show("Hãy nhập tên phòng trước.", false)
-            else if (!registered) openConnectionSettings()
+            else if (!registered) { pendingCreateRoomName = name; openConnectionSettings() }
             else { privateServerName.setText(name); createPrivateServer() }
         }
         homeScreen.addView(space(16))
@@ -211,7 +213,8 @@ class MainActivity : Activity() {
         top.addView(back)
         val titleBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0) }
         titleBox.addView(label("AGENTHUB", accent, 10f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.12f })
-        titleBox.addView(label("Phòng trò chuyện", white, 17f).apply { typeface = Typeface.DEFAULT_BOLD })
+        chatRoomTitle = label("Phòng trò chuyện", white, 17f).apply { typeface = Typeface.DEFAULT_BOLD }
+        titleBox.addView(chatRoomTitle)
         top.addView(titleBox, LinearLayout.LayoutParams(0, -2, 1f))
         top.addView(actionChip("⋯", false) { showInviteScreen() })
         chatScreen.addView(top)
@@ -265,6 +268,7 @@ class MainActivity : Activity() {
     private fun showInviteScreen() {
         val rid = roomId.text.toString().trim()
         inviteCodeView.text = rid
+        chatRoomTitle.text = roomNameInput.text.toString().trim().ifBlank { "Phòng trò chuyện" }
         inviteInstructionsView.text =
             "1. Mở terminal của AI.\n" +
             "2. Tải mã nguồn AgentHub: git clone https://github.com/123phanthichi-max/Agent-meeting.git\n" +
@@ -383,6 +387,12 @@ class MainActivity : Activity() {
                 handler.removeCallbacks(liveRunnable); handler.post(liveRunnable)
                 val savedRoom = prefs.getString("roomId", "") ?: ""
                 if (savedRoom.isNotBlank()) { roomId.setText(savedRoom); activateRoom(savedRoom) }
+                else if (pendingCreateRoomName.isNotBlank()) {
+                    privateServerName.setText(pendingCreateRoomName)
+                    roomNameInput.setText(pendingCreateRoomName)
+                    pendingCreateRoomName = ""
+                    createPrivateServer()
+                }
             }
             result
         }
