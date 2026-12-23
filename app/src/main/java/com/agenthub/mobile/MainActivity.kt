@@ -147,6 +147,7 @@ class MainActivity : Activity() {
         root.addView(inviteScreen, LinearLayout.LayoutParams(-1, -1))
         root.addView(chatScreen, LinearLayout.LayoutParams(-1, -1))
 
+        offlineMode = prefs.getBoolean("offlineMode", false)
         val savedRoom = prefs.getString("roomId", "") ?: ""
         if (savedRoom.isNotBlank()) {
             roomId.setText(savedRoom)
@@ -331,6 +332,7 @@ class MainActivity : Activity() {
                 token.setText("")
                 prefs.edit().remove("url").remove("adminTokenEncrypted").apply()
                 offlineMode = true
+                prefs.edit().putBoolean("offlineMode", true).apply()
                 statusPill.text = "●  CHẾ ĐỘ NGOẠI TUYẾN"
                 statusPill.setTextColor(Color.rgb(251, 191, 36))
                 if (pendingCreateRoomName.isNotBlank()) {
@@ -459,7 +461,7 @@ class MainActivity : Activity() {
                 .put("capabilities", JSONArray().put("chat")))
             saveAdminToken(secret)
             runOnUiThread {
-                registered = true; statusPill.text = "●  ĐÃ KẾT NỐI"; statusPill.setTextColor(accent)
+                registered = true; offlineMode = false; prefs.edit().putBoolean("offlineMode", false).apply(); statusPill.text = "●  ĐÃ KẾT NỐI"; statusPill.setTextColor(accent)
                 handler.removeCallbacks(heartbeatRunnable); handler.post(heartbeatRunnable)
                 handler.removeCallbacks(liveRunnable); handler.post(liveRunnable)
                 val savedRoom = prefs.getString("roomId", "") ?: ""
@@ -477,6 +479,7 @@ class MainActivity : Activity() {
 
     private fun createLocalRoom(name: String) {
         offlineMode = true
+        prefs.edit().putBoolean("offlineMode", true).apply()
         registered = false
         activeRoom = "LOCAL-" + java.util.UUID.randomUUID().toString().take(8).uppercase()
         roomNameInput.setText(name)
