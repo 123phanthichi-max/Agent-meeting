@@ -30,7 +30,10 @@ test("private room creation and Room ID joins appear in the live chat timeline",
     },
     stdio: ["ignore", "pipe", "pipe"]
   });
-  let serverError = "";\n  child.stderr.setEncoding("utf8");\n  child.stderr.on("data", chunk => { serverError += chunk; });\n  const base = "http://127.0.0.1:" + port;
+  let serverError = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", chunk => { serverError += chunk; });
+  const base = "http://127.0.0.1:" + port;
   const call = async (credential, agentId, route, method = "GET", body = undefined) => {
     const response = await fetch(base + route, {
       method,
