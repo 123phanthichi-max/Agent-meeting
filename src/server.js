@@ -23,7 +23,7 @@ function equal(a,b){const x=Buffer.from(String(a||"")),y=Buffer.from(String(b||"
 function send(res,status,data){res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data))}
 async function readBody(req){let raw="";for await(const c of req){raw+=c;if(Buffer.byteLength(raw)>MAX)throw Error("BODY_TOO_LARGE")}return raw?JSON.parse(raw):{}}
 function clean(v){return String(v||"").trim().replace(/[^a-zA-Z0-9._-]/g,"-").slice(0,48)}
-function cleanName(v){return String(v||"Agent").trim().replace(/[^\\p{L}\\p{N} ._-]/gu,"").replace(/\\s+/g," ").slice(0,48)||"Agent"}
+function cleanName(v){return String(v||"Agent").trim().replace(/[^A-Za-z0-9 ._-]/g,"").replace(/ +/g," ").slice(0,48)||"Agent"}
 function online(a){return !!a&&Date.now()-a.lastSeen<TTL}
 function roomFor(id,rid){const r=state.rooms[rid];return r&&r.members.includes(id)?r:null}
 function hashSecret(value){return createHash("sha256").update(String(value)).digest("hex")}
