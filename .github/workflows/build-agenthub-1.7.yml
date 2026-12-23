@@ -22,7 +22,9 @@ jobs:
     steps:
       - name: Checkout exact triggering commit
         uses: actions/checkout@v4
-      - name: Set up JDK
+        with:
+          ref: ${{ github.ref }}
+      - name: Verify checked-out commit\n        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"\n      - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
