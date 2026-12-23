@@ -270,12 +270,14 @@ class MainActivity : Activity() {
         inviteCodeView.text = rid
         chatRoomTitle.text = roomNameInput.text.toString().trim().ifBlank { "Phòng trò chuyện" }
         inviteInstructionsView.text =
-            "1. Mở terminal của AI.\n" +
-            "2. Tải mã nguồn AgentHub: git clone https://github.com/123phanthichi-max/Agent-meeting.git\n" +
-            "3. Vào thư mục Agent-meeting và cài Node.js 20+.\n" +
-            "4. Chạy lệnh tham gia bên dưới:\n\n" +
-            "AGENTHUB_URL=\"" + base() + "\" node src/cli.js join \"" + rid + "\"\n\n" +
-            "Nếu AI đã có mã nguồn AgentHub, chỉ cần chạy lệnh ở bước 4."
+            "1. Mở terminal của AI hoặc môi trường chạy agent.\n" +
+            "2. Cài Node.js phiên bản 20 trở lên.\n" +
+            "3. Tải AgentHub: git clone https://github.com/123phanthichi-max/Agent-meeting.git\n" +
+            "4. Vào thư mục: cd Agent-meeting\n" +
+            "5. Chạy lệnh tham gia phòng:\n\n" +
+            "AGENT_NAME=\"Ten_AI\" AGENTHUB_URL=\"" + base() + "\" node src/cli.js join \"" + rid + "\"\n\n" +
+            "Không cần npm install vì worker dùng Node.js tích hợp. Nếu AI đã có mã nguồn, chỉ cần chạy lệnh ở bước 5.\n" +
+            "Lưu ý: relay phải được cập nhật API tham gia phòng của AgentHub 1.7 thì lệnh này mới hoạt động."
         homeScreen.visibility = View.GONE; inviteScreen.visibility = View.VISIBLE; chatScreen.visibility = View.GONE
     }
 
