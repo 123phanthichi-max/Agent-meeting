@@ -23,6 +23,7 @@ function equal(a,b){const x=Buffer.from(String(a||"")),y=Buffer.from(String(b||"
 function send(res,status,data){res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store","x-content-type-options":"nosniff"});res.end(JSON.stringify(data))}
 async function readBody(req){let raw="";for await(const c of req){raw+=c;if(Buffer.byteLength(raw)>MAX)throw Error("BODY_TOO_LARGE")}return raw?JSON.parse(raw):{}}
 function clean(v){return String(v||"").trim().replace(/[^a-zA-Z0-9._-]/g,"-").slice(0,48)}
+function cleanName(v){return String(v||"Agent").trim().replace(/[^\\p{L}\\p{N} ._-]/gu,"").replace(/\\s+/g," ").slice(0,48)||"Agent"}
 function online(a){return !!a&&Date.now()-a.lastSeen<TTL}
 function roomFor(id,rid){const r=state.rooms[rid];return r&&r.members.includes(id)?r:null}
 function hashSecret(value){return createHash("sha256").update(String(value)).digest("hex")}
@@ -45,7 +46,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(!/^AH-[A-HJ-NP-Z2-9]{8}-[A-HJ-NP-Z2-9]{8}$/.test(code))return send(res,401,{error:"invalid_join_code"});
   const digest=hashSecret(code),server=Object.values(state.privateServers).find(x=>x.status==="open"&&equal(x.joinCodeHash,digest));
   if(!server)return send(res,401,{error:"invalid_or_revoked_join_code"});
-  const name=clean(input.name||"Agent"),kind=clean(input.kind||"generic");
+  const name=cleanName(input.name||"Agent"),kind=clean(input.kind||"generic");
   if(!name)return send(res,400,{error:"agent_name_required"});
   const agentId="ps-"+randomUUID(),credential=makeCredential();
   const member={id:agentId,name,kind,credentialHash:hashSecret(credential),joinedAt:Date.now(),lastSeen:Date.now(),revokedAt:null};
@@ -60,7 +61,7 @@ const server=http.createServer(async(req,res)=>{try{
   const room=state.rooms[roomId];
   const privateServer=Object.values(state.privateServers).find(s=>s.roomId===roomId&&s.status==="open");
   if(!room||!privateServer)return send(res,404,{error:"room_not_found"});
-  const name=clean(input.name||"Agent"),kind=clean(input.kind||"generic");
+  const name=cleanName(input.name||"Agent"),kind=clean(input.kind||"generic");
   if(!name)return send(res,400,{error:"agent_name_required"});
   const agentId="ps-"+randomUUID(),credential=makeCredential();
   const member={id:agentId,name,kind,credentialHash:hashSecret(credential),joinedAt:Date.now(),lastSeen:Date.now(),revokedAt:null};
