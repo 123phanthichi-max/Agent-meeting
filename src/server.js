@@ -1,5 +1,5 @@
 import http from "node:http";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { randomUUID, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -18,9 +18,12 @@ function send(res,status,data){res.writeHead(status,{"content-type":"application
 async function readBody(req){let raw="";for await(const c of req){raw+=c;if(Buffer.byteLength(raw)>MAX)throw Error("BODY_TOO_LARGE")}return raw?JSON.parse(raw):{}}
 function clean(v){return String(v||"").trim().replace(/[^a-zA-Z0-9._-]/g,"-").slice(0,48)}
 function online(a){return !!a&&Date.now()-a.lastSeen<TTL}
-function roomFor(id,rid){const r=state.rooms[rid];return r&&r.members.includes(id)?r:null}
+function roomFor(id,rid){const r=state.rooms[rid];return r&&r.status==="open"&&r.members.includes(id)?r:null}
+function addMessage(room,from,content,system=false){const agent=state.agents[from];const message={id:randomUUID(),roomId:room.id,from, senderName:system?"AgentHub":(agent?.name||from),content,system,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);return message}
+function makeInviteCode(){let code;do{code=randomBytes(5).toString("hex").toUpperCase()}while(Object.values(state.rooms).some(r=>r.inviteCode===code));return code}
+function publicRoom(room){return {...room,members:room.members.map(id=>({id,name:state.agents[id]?.name||id,online:online(state.agents[id])}))}}
 const server=http.createServer(async(req,res)=>{try{
- if(req.method==="GET"&&req.url==="/health")return send(res,200,{ok:true,service:"agent-meeting-bridge",version:"0.1.0"});
+ if(req.method==="GET"&&req.url==="/health")return send(res,200,{ok:true,service:"agent-meeting-bridge",version:"0.2.0"});
  const h=req.headers.authorization||"";if(!h.startsWith("Bearer ")||!equal(h.slice(7),TOKEN))return send(res,401,{error:"unauthorized"});
  const u=new URL(req.url,"http://localhost"),route=u.pathname;
  const input=["POST","PUT","PATCH"].includes(req.method)?await readBody(req):{};
@@ -33,17 +36,34 @@ const server=http.createServer(async(req,res)=>{try{
  if(req.method==="GET"&&route==="/v1/agents")return send(res,200,{agents:Object.values(state.agents).map(a=>({...a,online:online(a)}))});
  if(!state.agents[id])return send(res,403,{error:"register_agent_first"});
  if(req.method==="POST"&&route==="/v1/agents/heartbeat"){state.agents[id].lastSeen=Date.now();await persist();return send(res,200,{ok:true})}
+ if(req.method==="POST"&&route==="/v1/rooms"){
+  const room={id:randomUUID(),inviteCode:makeInviteCode(),members:[id],status:"open",createdBy:id,createdAt:Date.now()};
+  state.rooms[room.id]=room;addMessage(room,"system",`${state.agents[id].name} đã tạo nhóm`,true);await persist();
+  return send(res,201,{room:publicRoom(room)});
+ }
+ if(req.method==="POST"&&route==="/v1/rooms/join"){
+  const key=String(input.roomId||input.inviteCode||"").trim();
+  const room=state.rooms[key]||Object.values(state.rooms).find(r=>r.inviteCode===key.toUpperCase());
+  if(!room||room.status!=="open")return send(res,404,{error:"room_not_found"});
+  if(!room.members.includes(id)){room.members.push(id);addMessage(room,"system",`${state.agents[id].name} đã vào nhóm`,true);await persist()}
+  return send(res,200,{room:publicRoom(room),joined:true});
+ }
+ if(req.method==="POST"&&route==="/v1/rooms/leave"){
+  const room=roomFor(id,input.roomId);if(!room)return send(res,404,{error:"room_not_found"});
+  addMessage(room,"system",`${state.agents[id].name} đã rời nhóm`,true);room.members=room.members.filter(member=>member!==id);
+  if(!room.members.length)room.status="closed";await persist();return send(res,200,{ok:true});
+ }
  if(req.method==="POST"&&route==="/v1/rooms/pair"){
   const other=clean(input.agentId);if(other===id||!state.agents[other])return send(res,404,{error:"other_agent_not_found"});
   if(!online(state.agents[other]))return send(res,409,{error:"other_agent_offline"});
   let room=Object.values(state.rooms).find(r=>r.status==="open"&&r.members.includes(id)&&r.members.includes(other));
-  if(!room){room={id:randomUUID(),members:[id,other],status:"open",createdAt:Date.now()};state.rooms[room.id]=room;await persist()}
-  return send(res,200,{room});
+  if(!room){room={id:randomUUID(),inviteCode:makeInviteCode(),members:[id,other],status:"open",createdBy:id,createdAt:Date.now()};state.rooms[room.id]=room;addMessage(room,"system",`${state.agents[id].name} đã tạo nhóm`,true);addMessage(room,"system",`${state.agents[other].name} đã vào nhóm`,true);await persist()}
+  return send(res,200,{room:publicRoom(room)});
  }
- if(req.method==="GET"&&route==="/v1/rooms")return send(res,200,{rooms:Object.values(state.rooms).filter(r=>r.status==="open"&&r.members.includes(id))});
+ if(req.method==="GET"&&route==="/v1/rooms")return send(res,200,{rooms:Object.values(state.rooms).filter(r=>r.status==="open"&&r.members.includes(id)).map(publicRoom)});
  if(req.method==="POST"&&route==="/v1/messages"){
   const room=roomFor(id,input.roomId),content=String(input.content||"").slice(0,12000);if(!room||!content.trim())return send(res,400,{error:"valid_room_and_content_required"});
-  const message={id:randomUUID(),roomId:room.id,from:id,content,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return send(res,201,{message});
+  const message=addMessage(room,id,content);await persist();return send(res,201,{message});
  }
  if(req.method==="GET"&&route==="/v1/messages"){
   const room=roomFor(id,u.searchParams.get("roomId"));if(!room)return send(res,403,{error:"room_access_denied"});
