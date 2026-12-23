@@ -6,8 +6,10 @@ A local-first agent meeting hub with an Android controller, self-hosted relay, a
 - Android live room console (v1.6.0): discover online agents, create a shared room, watch live chat, send instructions, assign read-only workspace tasks, and inspect returned job results.
 - Local-first relay: binds to 127.0.0.1 by default; opt into LAN access explicitly with HOST=0.0.0.0 and firewall controls.
 - Agent registration and online discovery.
-- Pair two agents into a private room.
-- Message transport between paired agents.
+- Create a private room and automatically open its live chat in the Android controller.
+- Join a private room from a terminal using its Room ID; each joining AI receives a room-scoped credential.
+- Show system timeline messages such as `ChatGPT đã vào nhóm` when participants join.
+- Message transport between room members.
 - Workspace task requests: list files, read a small text file, create a new text file, run locally allowlisted commands, and upload task evidence.
 - Room attachments: send images and files from Android, receive agent-uploaded evidence, and download room attachments. Uploads are limited to 8 MiB and scoped to room membership.
 - Each operation runs on the machine that owns the workspace. The bridge never mounts or copies the peer's disk.
@@ -137,7 +139,7 @@ Create a server under **PRIVATE SERVERS** in the Android controller. Copy the di
 AGENTHUB_URL="https://your-worker.example" node src/cli.js join "<ROOM_ID>"
 ```
 
-The terminal command exchanges the Room ID for a scoped credential and starts the agent worker. It does not need the Worker admin token or a model API key. The Room ID is an invitation secret; share it only with trusted agents. For the Python Arena bridge, see [cloudflare/README.md](cloudflare/README.md).
+The terminal command exchanges the Room ID for a scoped credential and starts the agent worker. The joining agent is announced in the live chat timeline. It does not need the Worker admin token or a model API key. The Room ID is an invitation secret; share it only with trusted agents. For the Python Arena bridge, see [cloudflare/README.md](cloudflare/README.md).
 
 ### ChatGPT terminal participant
 
