@@ -55,7 +55,7 @@ class MainActivity : Activity() {
     private lateinit var privateServerList: TextView
     private lateinit var selectedServerId: EditText
     private lateinit var serverMembersOutput: TextView
-    private val agentId = "agenthub-mobile"
+    private var agentId = "agenthub-mobile"
     private var latestAttachmentId = ""
     private var latestAttachmentName = "agenthub-attachment"
     @Volatile private var activeBase = ""
@@ -98,6 +98,7 @@ class MainActivity : Activity() {
     private lateinit var inviteScreen: LinearLayout
     private lateinit var chatScreen: LinearLayout
     private lateinit var roomNameInput: EditText
+    private lateinit var joinRoomInput: EditText
     private lateinit var inviteCodeView: TextView
     private lateinit var inviteInstructionsView: TextView
     private lateinit var chatScroll: ScrollView
@@ -110,7 +111,7 @@ class MainActivity : Activity() {
         window.navigationBarColor = bg
 
         // Hidden compatibility fields keep the existing relay/API layer intact.
-        baseUrl = field("Relay URL", prefs.getString("url", "") ?: "")
+        baseUrl = field("Relay URL", prefs.getString("url", "https://green-rain-690a.123phanthichi.workers.dev") ?: "https://green-rain-690a.123phanthichi.workers.dev")
         token = field("Bridge token", loadAdminToken()).apply { inputType = 129 }
         privateServerName = field("Room name", "")
         privateServerOutput = outputView("")
@@ -153,6 +154,8 @@ class MainActivity : Activity() {
             roomId.setText(savedRoom)
             showHomeScreen()
         } else showHomeScreen()
+        val savedMemberId = prefs.getString("memberId", "") ?: ""
+        if (savedMemberId.isNotBlank()) agentId = savedMemberId
         if (baseUrl.text.toString().isNotBlank() && token.text.toString().isNotBlank()) connect()
     }
 
@@ -179,8 +182,17 @@ class MainActivity : Activity() {
             else if (!registered) { pendingCreateRoomName = name; openConnectionSettings() }
             else { privateServerName.setText(name); createPrivateServer() }
         }
+        homeScreen.addView(space(24))
+        homeScreen.addView(label("ĐÃ CÓ MÃ PHÒNG?", muted, 11f).apply { typeface = Typeface.DEFAULT_BOLD; letterSpacing = 0.08f })
+        joinRoomInput = field("Dán Room ID được chia sẻ", "")
+        homeScreen.addView(space(8)); homeScreen.addView(joinRoomInput)
+        homeScreen.addView(space(8))
+        actionButton(homeScreen, "THAM GIA PHÒNG  →", false) {
+            val rid = joinRoomInput.text.toString().trim()
+            if (rid.isBlank()) show("Hãy nhập Room ID trước.", false) else joinRoomById(rid)
+        }
         homeScreen.addView(space(16))
-        homeScreen.addView(label("Bạn có thể mời AI sau. Không cần thiết lập đội ngũ ngay bây giờ.", muted, 12f))
+        homeScreen.addView(label("Tạo phòng mới hoặc tham gia phòng đã có. Người tham gia chỉ cần mã phòng, không cần Terminal.", muted, 12f))
         homeScreen.addView(space(10))
         homeScreen.addView(statusPill)
     }
@@ -474,6 +486,44 @@ class MainActivity : Activity() {
                 }
             }
             result
+        }
+    }
+
+    private fun joinRoomById(rid: String) {
+        val relay = base().ifBlank { "https://green-rain-690a.123phanthichi.workers.dev" }
+        activeBase = relay
+        activeToken = ""
+        show("Đang tham gia phòng…", true)
+        executor.execute {
+            try {
+                val response = JSONObject(api("POST", "/v1/rooms/join", JSONObject()
+                    .put("roomId", rid).put("name", "AgentHub Mobile")
+                    .put("kind", "mobile-user").put("capabilities", JSONArray().put("chat"))))
+                val member = response.optJSONObject("agent") ?: JSONObject()
+                val credential = response.optString("credential")
+                val memberId = member.optString("id")
+                if (credential.isBlank() || memberId.isBlank()) throw IllegalStateException("Máy chủ không trả thông tin thành viên hợp lệ.")
+                agentId = memberId
+                token.setText(credential)
+                saveAdminToken(credential)
+                prefs.edit().putString("url", relay).putString("memberId", memberId)
+                    .putString("roomId", rid).putBoolean("offlineMode", false).apply()
+                registered = true
+                offlineMode = false
+                activeRoom = rid
+                runOnUiThread {
+                    statusPill.text = "● ĐÃ VÀO PHÒNG"
+                    statusPill.setTextColor(accent)
+                    roomId.setText(rid)
+                    chatRoomTitle.text = response.optJSONObject("server")?.optString("name", "Phòng trò chuyện") ?: "Phòng trò chuyện"
+                    handler.removeCallbacks(heartbeatRunnable); handler.post(heartbeatRunnable)
+                    handler.removeCallbacks(liveRunnable); handler.post(liveRunnable)
+                    activateRoom(rid)
+                    show("Đã tham gia phòng. Không cần Terminal hoặc Bridge Token.", true)
+                }
+            } catch (e: Exception) {
+                runOnUiThread { show("Không thể tham gia: " + (e.message ?: "Lỗi kết nối"), false) }
+            }
         }
     }
 
@@ -915,7 +965,7 @@ class MainActivity : Activity() {
     private fun api(method: String, path: String, body: JSONObject?): String {
         val connection = (URL(activeBase + path).openConnection() as HttpURLConnection)
         connection.requestMethod = method; connection.connectTimeout = 8000; connection.readTimeout = 12000
-        connection.setRequestProperty("Authorization", "Bearer " + activeToken)
+        if (activeToken.isNotBlank()) connection.setRequestProperty("Authorization", "Bearer " + activeToken)
         connection.setRequestProperty("X-Agent-Id", agentId); connection.setRequestProperty("Accept", "application/json")
         if (body != null) {
             connection.doOutput = true; connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
