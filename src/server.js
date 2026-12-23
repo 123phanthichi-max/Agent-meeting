@@ -2,7 +2,6 @@ import http from "node:http";
 import { randomUUID, randomBytes, createHash, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { runTerminalCommand } from "./terminal.js";
 
 const PORT=Number(process.env.PORT||8787), HOST=process.env.HOST||"127.0.0.1";
 const TOKEN=process.env.BRIDGE_TOKEN||"", DATA=path.resolve(process.env.DATA_DIR||"./data");
@@ -31,7 +30,7 @@ function makeJoinCode(){const alphabet="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";const 
 function makeCredential(){return "ahm_"+randomBytes(32).toString("base64url")}
 function recordRoomEvent(room,text){const message={id:randomUUID(),roomId:room.id,from:"system",content:JSON.stringify({type:"system.event",text}),system:true,createdAt:Date.now()};state.messages.push(message);if(state.messages.length>5000)state.messages=state.messages.slice(-4000);return message}
 function findMemberCredential(token){const digest=hashSecret(token);for(const server of Object.values(state.privateServers)){for(const member of Object.values(server.members||{})){if(!member.revokedAt&&equal(member.credentialHash,digest))return {server,member}}}return null}
-async function runSharedTerminal(args){const key=args.serverId||"classic";const root=args.root||SERVER_WORKSPACE;const previous=terminalQueues.get(key)||Promise.resolve();const task=previous.then(()=>runTerminalCommand({root,command:args.command,cwd:args.cwd||"."}));terminalQueues.set(key,task.then(()=>undefined,()=>undefined));return task}
+async function runSharedTerminal(args){const {runTerminalCommand}=await import("./terminal.js");const key=args.serverId||"classic";const root=args.root||SERVER_WORKSPACE;const previous=terminalQueues.get(key)||Promise.resolve();const task=previous.then(()=>runTerminalCommand({root,command:args.command,cwd:args.cwd||"."}));terminalQueues.set(key,task.then(()=>undefined,()=>undefined));return task}
 async function recordTerminalEvent(room,id,agent,result,command,cwd,error){const event={type:"terminal.event",agent:{id,name:agent.name,kind:agent.kind},command:String(command||"").slice(0,2000),cwd:String(cwd||"."),ok:!error&&result.exitCode===0&&!result.timedOut,exitCode:result?.exitCode??null,timedOut:!!result?.timedOut,output:String(result?.output||"").slice(0,7000)};if(error)event.error=String(error.message||error).slice(0,500);state.messages.push({id:randomUUID(),roomId:room.id,from:id,content:JSON.stringify(event),createdAt:Date.now()});if(state.messages.length>5000)state.messages=state.messages.slice(-4000);await persist();return event}
 const server=http.createServer(async(req,res)=>{try{
  if(req.method==="GET"&&req.url==="/health")return send(res,200,{ok:true,service:"agent-meeting-bridge",version:"1.6.0"});
