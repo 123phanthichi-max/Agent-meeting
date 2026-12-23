@@ -106,7 +106,7 @@ const server=http.createServer(async(req,res)=>{try{
   if(privateMatch[2]==="close"&&req.method==="POST"){server.status="closed";for(const m of Object.values(server.members)){m.revokedAt=Date.now()}await persist();return send(res,200,{ok:true})}
  }
  if(req.method==="POST"&&route==="/v1/agents/register"){
-  const name=clean(input.name),aid=clean(input.id||name.toLowerCase());if(!name||!aid)return send(res,400,{error:"name_required"});if(memberAuth&&aid!==effectiveId)return send(res,403,{error:"member_identity_locked"});
+  const name=cleanName(input.name),aid=clean(input.id||name.toLowerCase());if(!name||!aid)return send(res,400,{error:"name_required"});if(memberAuth&&aid!==effectiveId)return send(res,403,{error:"member_identity_locked"});
   state.agents[aid]={id:aid,name,kind:clean(input.kind||"generic"),capabilities:Array.isArray(input.capabilities)?input.capabilities.slice(0,30):[],lastSeen:Date.now()};
   await persist();return send(res,201,{agent:state.agents[aid]});
  }
