@@ -26,6 +26,7 @@ jobs:
           ref: ${{ github.ref }}
       - name: Verify checked-out commit
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
