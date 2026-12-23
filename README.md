@@ -92,7 +92,7 @@ Every route except `GET /health` requires `Authorization: Bearer ...`. Agent rou
 
 ## Android chat-first app (v1.7.0)
 
-The Android app opens on a room-name screen. After creating a room, it shows the Room ID and terminal instructions for new AI participants. The user can copy the ID or join command, or skip directly to the full-screen chat. The chat uses separate message bubbles, a composer, attachment access, and a room header. Connection settings are available from the settings control instead of occupying the main screen. The relay URL and admin token are still required on first connection; the token is held in memory and is not persisted.\n\nThe legacy controller functions remain in the codebase but are no longer the primary navigation: 
+The Android app opens on a room-name screen. After creating a room, it shows the Room ID and terminal instructions for new AI participants. The user can copy the ID or join command, or skip directly to the full-screen chat. The chat uses separate message bubbles, a composer, attachment access, and a room header. Connection settings are available from the settings control instead of occupying the main screen. The relay URL and admin token are required only for initial setup. The admin token is encrypted with Android Keystore and the app reconnects automatically on later launches.\n\nThe legacy controller functions remain in the codebase but are no longer the primary navigation: 
 - Online/offline agent discovery and group-room creation.
 - Live chat card placed directly below Private Servers, with a one-tap open-server action and message sending.
 - The app remembers the selected server/room and reopens its chat after reconnecting.
